@@ -1,0 +1,982 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>成語連線填字（像素版）</title>
+<style>
+  /* ===== 像素風格（8-bit RPG 冒險地圖）：只改視覺。遊戲邏輯與紙雕版相同，見下方 script ===== */
+  /* 16 色色票（自選）：全頁只用這 16 色。--px 是基本像素單位，邊框、間距、陰影都是它的整數倍 */
+  :root { --px: 4px; --cell: 64px; --tile: 46px;
+          --ink: #1b1c33; --cream: #f4e8c8; --tan: #c9a56b; --white: #ffffff; --sky: #9fd3e8; --hill: #2e6b45;
+          --l1: #d8443c; --l2: #3f6fd8; --l3: #8c52b8; --l4: #ec8a2c; --l5: #3fae5a;
+          --l6: #8d90a6; --l7: #e86fa6; --l8: #e8c93a; --l9: #9a6238; --l10: #38b6c8;
+          --ol: 2px 0 0 var(--ink), -2px 0 0 var(--ink), 0 2px 0 var(--ink), 0 -2px 0 var(--ink), 2px 2px 0 var(--ink), -2px -2px 0 var(--ink), 2px -2px 0 var(--ink), -2px 2px 0 var(--ink);
+          --ol1: 1px 0 0 var(--ink), -1px 0 0 var(--ink), 0 1px 0 var(--ink), 0 -1px 0 var(--ink), 1px 1px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink);
+          /* 缺角像素外框（四向零模糊 box-shadow，四個角自然缺一格）。不用 border-radius，也不用 clip-path，所以陰影不會被裁掉 */
+          --notch-ink: 0 calc(var(--px) * -1) 0 0 var(--ink), 0 var(--px) 0 0 var(--ink), calc(var(--px) * -1) 0 0 0 var(--ink), var(--px) 0 0 0 var(--ink); }
+  * { box-sizing: border-box; }
+  html { background: var(--hill); image-rendering: pixelated; }
+  body { margin: 0; font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif; font-weight: 700; color: var(--ink);
+         display: flex; flex-direction: column; align-items: center; padding: 8px 12px 10px; min-height: 100vh; }
+
+  /* --- 標題 --- */
+  #hdr { text-align: center; margin-bottom: 8px; }
+  h1 { margin: 0; font-size: 26px; letter-spacing: 6px; color: var(--l8); text-shadow: var(--ol); }
+  .sub { font-size: 13px; color: var(--cream); margin-top: 4px; text-shadow: var(--ol1); }
+
+  /* --- 盤面與側欄的外框：用偽元素畫，不增加元素高度，不影響 fit() --- */
+  #wrap { display: flex; gap: 32px; justify-content: center; align-items: flex-start; flex-wrap: wrap; }
+  #grid, #side { position: relative; z-index: 0; }
+  #grid::before { content: ""; position: absolute; inset: calc(var(--px) * -5); z-index: -1; pointer-events: none; background: var(--cream);
+         box-shadow: var(--notch-ink), 0 calc(var(--px) * -2) 0 0 var(--cream), 0 calc(var(--px) * 2) 0 0 var(--cream), calc(var(--px) * -2) 0 0 0 var(--cream), calc(var(--px) * 2) 0 0 0 var(--cream),
+                     0 calc(var(--px) * -3) 0 0 var(--ink), 0 calc(var(--px) * 3) 0 0 var(--ink), calc(var(--px) * -3) 0 0 0 var(--ink), calc(var(--px) * 3) 0 0 0 var(--ink),
+                     calc(var(--px) * 3) calc(var(--px) * 5) 0 0 var(--ink); }
+  #side::before { content: ""; position: absolute; inset: calc(var(--px) * -3); z-index: -1; pointer-events: none; background: var(--ink);
+         box-shadow: 0 calc(var(--px) * -1) 0 0 var(--cream), 0 var(--px) 0 0 var(--cream), calc(var(--px) * -1) 0 0 0 var(--cream), var(--px) 0 0 0 var(--cream),
+                     0 calc(var(--px) * -2) 0 0 var(--ink), 0 calc(var(--px) * 2) 0 0 var(--ink), calc(var(--px) * -2) 0 0 0 var(--ink), calc(var(--px) * 2) 0 0 0 var(--ink),
+                     calc(var(--px) * 3) calc(var(--px) * 5) 0 0 var(--ink); }
+  #grid { display: grid; gap: 4px; justify-content: center; align-content: center; }
+  #side { width: 380px; max-width: 100%; }
+
+  /* --- 格子：本體縮進 2 個像素單位，外框（彩色環＋墨黑環）畫在縮進區內，格子之間仍保留 fit() 用的 4px 間距 --- */
+  .cell { --rg: var(--px); width: var(--cell); height: var(--cell); position: relative;
+          display: flex; align-items: center; justify-content: center; font-size: calc((var(--cell) - var(--rg) * 4) * .72); user-select: none; }
+  .cell.empty { background: transparent; }
+  .cell.used::before { content: ""; position: absolute; inset: calc(var(--rg) * 2); background: var(--cream); pointer-events: none;
+         --inner: inset 0 0 0 0 transparent; --c1: var(--lc1, var(--ink));
+         box-shadow: var(--inner),
+           0 calc(var(--rg) * -1) 0 0 var(--c1), 0 var(--rg) 0 0 var(--c1), calc(var(--rg) * -1) 0 0 0 var(--c1), var(--rg) 0 0 0 var(--c1),
+           0 calc(var(--rg) * -2) 0 0 var(--ink), 0 calc(var(--rg) * 2) 0 0 var(--ink), calc(var(--rg) * -2) 0 0 0 var(--ink), calc(var(--rg) * 2) 0 0 0 var(--ink); }
+  .cell.used[data-n="2"]::before { --inner: inset 0 0 0 var(--rg) var(--lc2); }                                                   /* 交叉格：內圈是第二條線的顏色 */
+  .cell.used[data-n="3"]::before { --inner: inset 0 0 0 var(--rg) var(--lc2), inset 0 0 0 calc(var(--rg) * 2) var(--lc3); }
+  .ch { position: relative; z-index: 1; }
+  .badge { position: absolute; z-index: 2; left: var(--rg); top: var(--rg); font-size: 9px; line-height: 1; color: #fff; padding: 1px 2px; white-space: nowrap;
+           box-shadow: 0 0 0 calc(var(--px) / 2) var(--ink); }   /* 序號箭頭縮小並貼在左上角的外框上，字改為縮小後下移，兩者不重疊 */
+  .cell.used .ch { font-size: .8em; translate: calc(var(--rg)) calc(var(--rg) * 1.5); }
+  .cell.hidden .badge { display: none; }   /* 填空格不顯示序號箭頭（不影響作答，線的顏色與右側列表仍可對照） */
+  .cell.hidden .ch { font-size: 1em; translate: none; }
+
+  /* 留白格：凹槽（沙色底＋左上內陰影） */
+  .cell.hidden { cursor: pointer; }
+  .cell.hidden:not(.filled)::before { background: var(--tan); }
+  .cell.hidden:not(.filled)::after { content: ""; position: absolute; inset: calc(var(--rg) * 2); pointer-events: none; box-shadow: inset var(--rg) var(--rg) 0 0 var(--l9); }
+  /* 嵌入的字牌 */
+  .cell.hidden.filled { color: var(--l2); cursor: grab; touch-action: none; }
+  .cell.hidden.filled .ch { animation: px-pop .24s steps(3); }
+  .cell.hidden.drop::before { background: var(--l8); }
+  .cell.hidden.drop { animation: px-hop .4s steps(2) infinite; }
+  .cell.hidden.lhl:not(.filled)::before { background: var(--cream); }
+  .cell.hidden.sel:not(.filled)::before { background: var(--l8); }
+  .cell.dragging, .tile.dragging { opacity: .4; }
+  .cell.used.done::before { background: var(--l5); }
+  .cell.used.done { color: var(--ink); }
+  .cell.used.bad::before { background: var(--l1); }
+  .cell.used.bad { color: var(--white); animation: px-shake .4s steps(4); }
+  .line { cursor: pointer; }
+
+  /* --- 盤面底圖：像素地圖（純裝飾，aria-hidden，不接收點擊，位於格子下方）--- */
+  .bgart { position: absolute; inset: -8px; width: calc(100% + 16px); height: calc(100% + 16px); overflow: hidden; pointer-events: none; z-index: -1; shape-rendering: crispEdges; }
+
+  /* --- 側欄：成語列（像 RPG 狀態列），左側色條＋編號徽章 --- */
+  .line { display: flex; align-items: center; gap: 8px; padding: 4px 10px 4px 10px; margin-bottom: 8px; background: var(--cream); border-left: 8px solid var(--l6); border-bottom: var(--px) solid var(--tan);
+          font-size: 14px; min-height: 40px; color: var(--ink);
+          clip-path: polygon(0 var(--px), var(--px) var(--px), var(--px) 0, calc(100% - var(--px)) 0, calc(100% - var(--px)) var(--px), 100% var(--px), 100% calc(100% - var(--px)), calc(100% - var(--px)) calc(100% - var(--px)), calc(100% - var(--px)) 100%, var(--px) 100%, var(--px) calc(100% - var(--px)), 0 calc(100% - var(--px))); }
+  .line .no { font-size: 13px; letter-spacing: 0; min-width: 38px; padding: 2px 4px; text-align: center; color: #fff; }
+  .line .t { font-size: 20px; letter-spacing: 3px; min-width: 96px; }
+  .line .d { font-size: 12px; color: var(--ink); line-height: 1.35; white-space: pre-line; flex: 1; font-weight: 700; }   /* 釋義完整顯示原文，不截斷、不捲動 */
+  .line.cur { background: var(--white); border-bottom-color: var(--l8); }
+  .line.cur .no { box-shadow: 0 0 0 var(--px) var(--l8); }
+  .line.ok { background: var(--l5); border-bottom-color: var(--hill); animation: px-pop .3s steps(3); }
+  .line .info { width: 28px; height: 28px; padding: 0; font-size: 14px; line-height: 28px; margin-left: auto; }
+  #defDlg { display: none; position: fixed; left: 50%; top: 50%; translate: -50% -50%; z-index: 85; width: min(520px, 90vw); max-height: 86vh; overflow-y: auto;
+            padding: 16px 18px; font-size: 15px; line-height: 1.7; color: var(--ink); background: var(--cream);
+            box-shadow: var(--notch-ink), 0 calc(var(--px) * -2) 0 0 var(--cream), 0 calc(var(--px) * 2) 0 0 var(--cream), calc(var(--px) * -2) 0 0 0 var(--cream), calc(var(--px) * 2) 0 0 0 var(--cream), calc(var(--px) * 3) calc(var(--px) * 3) 0 0 var(--ink); }
+  #defDlg.open { display: block; }
+  #defDlg .dt { font-size: 24px; letter-spacing: 4px; margin-bottom: 6px; }
+  #defDlg .dd { white-space: pre-line; font-weight: 400; }
+  #defDlg button { display: block; margin: 16px auto 4px; }
+  /* 彈窗開啟時，整頁蓋一層「棋盤格點陣」當遮罩（不用半透明，仍是像素風）*/
+  body:has(#defDlg.open)::after, body:has(#side #foot.open)::after { content: ""; position: fixed; inset: 0; z-index: 78; pointer-events: none;
+         background: conic-gradient(var(--ink) 25%, transparent 0 50%, var(--ink) 0 75%, transparent 0) 0 0 / 8px 8px; }
+
+  body:has(#side #foot.open) #side { z-index: auto; }   /* #side 預設是獨立堆疊層；說明卡開啟時放掉，卡片才能蓋在遮罩之上 */
+
+  /* --- 候選字牌：木牌，浮起感＝左上亮、右下暗 --- */
+  #bank { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; padding: 12px 8px; background: var(--tan);
+          box-shadow: inset var(--px) var(--px) 0 0 var(--l9), var(--notch-ink); }
+  .tile { width: var(--tile); height: var(--tile); background: var(--l9); color: var(--cream); font-size: calc(var(--tile) * .58);
+          display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; user-select: none; text-shadow: var(--ol1);
+          box-shadow: inset var(--px) var(--px) 0 0 var(--tan), inset calc(var(--px) * -1) calc(var(--px) * -1) 0 0 var(--ink), var(--notch-ink), var(--px) calc(var(--px) * 2) 0 0 var(--ink); }
+  .tile.gone { visibility: hidden; }
+  .ghost { position: fixed; z-index: 99; pointer-events: none; width: var(--tile); height: var(--tile); background: var(--l9); color: var(--cream); font-size: calc(var(--tile) * .58);
+           display: flex; align-items: center; justify-content: center; text-shadow: var(--ol1);
+           box-shadow: inset var(--px) var(--px) 0 0 var(--tan), inset calc(var(--px) * -1) calc(var(--px) * -1) 0 0 var(--ink), var(--notch-ink), calc(var(--px) * 2) calc(var(--px) * 4) 0 0 var(--ink);
+           translate: -50% -50%; }
+
+  /* --- 按鈕：像素按鈕，按下「下沉 1 個像素單位」 --- */
+  button { font: inherit; font-size: 14px; padding: 6px 14px; border: 0; color: var(--ink); cursor: pointer; background: var(--cream);
+           box-shadow: inset calc(var(--px) * -1) calc(var(--px) * -1) 0 0 var(--tan), inset var(--px) var(--px) 0 0 var(--white), var(--notch-ink), var(--px) calc(var(--px) * 2) 0 0 var(--ink); }
+  button:hover { background: var(--white); }
+  button:active { translate: 0 var(--px); box-shadow: inset calc(var(--px) * -1) calc(var(--px) * -1) 0 0 var(--tan), inset var(--px) var(--px) 0 0 var(--white), var(--notch-ink); }
+  #nav button { background: var(--l5); color: var(--ink); }
+  #btns { display: flex; gap: 14px; justify-content: center; margin-top: 16px; flex-wrap: wrap; }
+  #msg { min-height: 28px; margin-top: 12px; font-size: 20px; color: var(--l8); text-align: center; text-shadow: var(--ol); }
+
+  /* --- 頁尾：授權聲明必須完整可讀 --- */
+  #foot { margin-top: 8px; font-size: 11px; color: var(--cream); text-align: center; line-height: 1.4; }
+  #foot a { color: var(--sky); }
+  /* 資料來源與授權：平常收起，點右上角 ⓘ 才彈出（position:fixed，不佔版面、不影響 fit()）。內容仍完整，供授權標示使用 */
+  #aboutBtn, #sndBtn { position: fixed; top: 10px; z-index: 60; width: 36px; height: 36px; padding: 0; font-size: 18px; line-height: 36px; text-align: center; }
+  #aboutBtn { right: 12px; } #sndBtn { right: 60px; }
+  #sndBtn.sfxonly { color: var(--l6); } #sndBtn.sfxonly::after { content: "音"; position: absolute; right: -2px; bottom: -4px; font-size: 11px; line-height: 1; color: var(--l8); text-shadow: var(--ol1); }
+  #sndBtn.off { color: var(--l6); } #sndBtn.off::after { content: "✕"; position: absolute; right: -2px; bottom: -4px; font-size: 12px; line-height: 1; color: var(--l1); text-shadow: var(--ol1); }
+  #side #foot { display: none; position: fixed; left: 50%; top: 50%; translate: -50% -50%; z-index: 80; width: min(540px, 90vw); max-height: 86vh; overflow-y: auto;
+                margin: 0; padding: 16px 18px; text-align: left; font-size: 14px; line-height: 1.7; color: var(--ink); background: var(--cream);
+                box-shadow: var(--notch-ink), 0 calc(var(--px) * -2) 0 0 var(--cream), 0 calc(var(--px) * 2) 0 0 var(--cream), calc(var(--px) * -2) 0 0 0 var(--cream), calc(var(--px) * 2) 0 0 0 var(--cream), calc(var(--px) * 3) calc(var(--px) * 3) 0 0 var(--ink); }
+  #side #foot a { color: var(--l2); }
+  #side #foot.open { display: block; }
+  #foot .about-title { font-size: 16px; margin-bottom: 6px; }
+  #foot #aboutClose { display: block; margin: 16px auto 4px; }
+
+  /* --- 精簡版（右欄太高時由 fit() 加上 .compact / .tight / .tiny）--- */
+  .compact .line { padding: 2px 8px; margin-bottom: 6px; min-height: 30px; font-size: 13px; }
+  .compact .line .t { font-size: 18px; } .compact .line .d { font-size: 11px; line-height: 1.25; }
+  .compact #bank { margin-top: 12px; gap: 8px; padding: 8px; }
+  .compact #msg { min-height: 22px; margin-top: 6px; font-size: 17px; } .compact #btns { margin-top: 10px; } .compact #foot { margin-top: 4px; line-height: 1.3; }
+  .tight .line, .tiny .line { padding: 1px 6px; margin-bottom: 4px; min-height: 26px; font-size: 12px; }
+  .tight .line .t, .tiny .line .t { font-size: 16px; letter-spacing: 2px; min-width: 80px; }
+  .tight .line .d, .tiny .line .d { font-size: 10.5px; line-height: 1.2; }
+  .tight .line .info, .tiny .line .info { width: 22px; height: 22px; line-height: 22px; font-size: 12px; }
+  .tight .line .no, .tiny .line .no { font-size: 11px; min-width: 32px; padding: 1px 3px; }
+  .tight #bank, .tiny #bank { gap: 8px; margin-top: 8px; padding: 6px; }
+  .tight #btns button, .tiny #btns button { padding: 3px 12px; font-size: 13px; } .tight #btns, .tiny #btns { margin-top: 8px; }
+  .tight #msg, .tiny #msg { min-height: 18px; margin-top: 2px; font-size: 15px; }
+  .tiny .line { min-height: 22px; margin-bottom: 3px; } .tiny .line .t { font-size: 14px; min-width: 70px; } .tiny .line .info { width: 18px; height: 18px; line-height: 18px; font-size: 10px; }
+  /* --- 矮螢幕（筆電）：不論 JS 是否加了 .compact，都用精簡尺寸，避免過關後釋義展開把版面撐出捲軸 --- */
+  @media (min-width: 860px) and (max-height: 1000px) {
+    .line { padding: 2px 8px; margin-bottom: 6px; min-height: 30px; font-size: 13px; }
+    .line .t { font-size: 18px; } .line .d { font-size: 11px; line-height: 1.25; }
+    #bank { margin-top: 12px; gap: 8px; padding: 8px; } #msg { min-height: 22px; margin-top: 6px; font-size: 17px; }
+    #btns { margin-top: 10px; } #foot { margin-top: 4px; line-height: 1.3; }
+  }
+
+  /* --- 測試工具列（TEST_MODE）--- */
+  #testbar { position: relative; z-index: 5; display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; margin: 8px auto 0; width: fit-content; max-width: 100%;
+             padding: 4px 10px; background: var(--ink); font-size: 12px; color: var(--cream); box-shadow: var(--notch-ink); }
+  #testbar button { font-size: 12px; padding: 3px 8px; }
+  #testbar button.on { background: var(--l8); } #testbar .fill { background: var(--l5); }
+
+  /* --- 動畫：一律逐格（steps），不用平滑 ease。位移用 translate / scale 屬性，不與 transform 衝突 --- */
+  @keyframes px-shake { 0% { translate: 0 0; } 25% { translate: calc(var(--px) * -2) 0; } 50% { translate: calc(var(--px) * 2) 0; } 75% { translate: calc(var(--px) * -1) 0; } 100% { translate: 0 0; } }
+  @keyframes px-pop { 0% { translate: 0 0; } 50% { translate: 0 calc(var(--px) * -1); } 100% { translate: 0 0; } }
+  @keyframes px-hop { 50% { translate: 0 calc(var(--px) * -1); } }
+  @keyframes px-board { 0% { translate: 0 0; } 50% { translate: 0 calc(var(--px) * -2); } 100% { translate: 0 0; } }
+  #wrap:has(#msg:not(:empty)) #grid { animation: px-board .4s steps(2); }
+  /* --- 手機／窄螢幕：候選字固定在畫面底部，盤面佔滿寬度；像素單位縮成 2px --- */
+  @media (max-width: 859px) {
+    :root { --px: 2px; }
+    body { padding: 8px 8px 0; }
+    #hdr { padding: 0 44px; }
+    #hdr h1 { font-size: 22px; margin: 0 0 2px; } #hdr #sub { font-size: 11px; line-height: 1.3; }
+    #testbar { padding: 3px 6px; gap: 4px; } #testbar button { font-size: 11px; padding: 2px 6px; }
+    #wrap { gap: 28px; }
+    #grid { margin: 0 auto; }
+    #side { width: 100%; padding-bottom: var(--bankH, 200px); }
+    #bank { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; margin: 0; gap: 8px; padding: 12px 8px calc(10px + env(safe-area-inset-bottom)); touch-action: none;
+            box-shadow: inset var(--px) var(--px) 0 0 var(--l9), 0 calc(var(--px) * -1) 0 0 var(--ink), 0 calc(var(--px) * -2) 0 0 var(--cream); }
+    #msg:not(:empty) { position: fixed; left: 50%; translate: -50% 0; bottom: 14px; z-index: 45; white-space: nowrap; }
+    /* 過關後候選字只剩干擾字，收起底部字牌列，改在底部顯示過關訊息（按「全部收回」會恢復） */
+    #wrap:has(#msg:not(:empty)) #bank { display: none; }
+    #wrap:has(#msg:not(:empty)) #side { padding-bottom: 70px; }
+    .line { padding: 4px 8px; min-height: 36px; }
+    .line .t { font-size: 20px; }
+  }
+
+  /* --- 過關慶祝：全版「恭喜過關」（金色光芒＋像素燈籠＋像素紙花）。純裝飾，aria-hidden --- */
+  #cel { position: fixed; inset: 0; z-index: 70; display: none; align-items: center; justify-content: center; overflow: hidden;
+         background: conic-gradient(var(--ink) 25%, transparent 0 50%, var(--ink) 0 75%, transparent 0) 0 0 / 8px 8px; }
+  #cel.on { display: flex; }
+  #celFx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; image-rendering: pixelated; }
+  #celRays { position: absolute; left: 50%; top: 50%; width: 170vmax; height: 170vmax; translate: -50% -50%; border-radius: 50%; pointer-events: none;
+             background: repeating-conic-gradient(from 0deg, var(--l8) 0deg 7deg, transparent 7deg 18deg);
+             -webkit-mask-image: radial-gradient(circle, #000 0 38%, transparent 38%); mask-image: radial-gradient(circle, #000 0 38%, transparent 38%); animation: cel-spin 30s steps(60) infinite; }
+  #celBanner { position: relative; z-index: 2; width: min(86vw, 520px); padding: 30px 20px 22px; text-align: center; background: var(--l1); color: var(--l8);
+               box-shadow: inset 0 0 0 4px var(--l8), inset 0 0 0 8px var(--l1), inset 0 0 0 12px var(--l8), var(--notch-ink), 0 calc(var(--px) * -2) 0 0 var(--cream), 0 calc(var(--px) * 2) 0 0 var(--cream), calc(var(--px) * -2) 0 0 0 var(--cream), calc(var(--px) * 2) 0 0 0 var(--cream), calc(var(--px) * 3) calc(var(--px) * 3) 0 0 var(--ink);
+               animation: cel-banner .5s steps(5) both; }
+  #celBanner .seal { position: absolute; right: 18px; top: -24px; width: 56px; height: 56px; background: var(--cream); color: var(--l1); font-size: 34px; line-height: 56px;
+                     box-shadow: var(--notch-ink), var(--px) calc(var(--px) * 2) 0 0 var(--ink); animation: cel-stamp .4s .9s steps(4) both; }
+  #celBanner .txt { font-size: clamp(44px, 12vw, 78px); letter-spacing: .12em; text-shadow: var(--ol); white-space: nowrap; }
+  #celBanner .txt span { display: inline-block; animation: cel-char .4s steps(4) both; }
+  #celBanner .txt span:nth-child(1) { animation-delay: .35s; } #celBanner .txt span:nth-child(2) { animation-delay: .5s; }
+  #celBanner .txt span:nth-child(3) { animation-delay: .65s; } #celBanner .txt span:nth-child(4) { animation-delay: .8s; }
+  #celBanner .sub { margin-top: 12px; font-size: 16px; color: var(--cream); letter-spacing: .15em; animation: cel-up .4s 1.1s steps(3) both; text-shadow: var(--ol1); }
+  #celBanner .btns { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; margin-top: 18px; animation: cel-up .4s 1.3s steps(3) both; }
+  #celBanner button { white-space: nowrap; padding: 9px 20px; font-size: 16px; background: var(--l8); color: var(--ink); }
+  #celBanner button.cel-ghost { background: var(--cream); }
+  .cel-lantern { position: absolute; top: 0; width: 56px; height: 96px; z-index: 3; transform-origin: 50% 0; animation: cel-swing 2.4s steps(4) infinite alternate; shape-rendering: crispEdges; }
+  #celL1 { left: max(3vw, calc(50% - 330px)); } #celL2 { right: max(3vw, calc(50% - 330px)); animation-delay: -1.2s; }
+  @media (max-width: 600px) { .cel-lantern { width: 42px; height: 72px; } }
+  @keyframes cel-banner { from { translate: 0 -40vh; } to { translate: 0 0; } }
+  @keyframes cel-char { from { translate: 0 -40px; opacity: 0; } to { translate: 0 0; opacity: 1; } }
+  @keyframes cel-stamp { from { scale: 2.5; opacity: 0; } to { scale: 1; opacity: 1; } }
+  @keyframes cel-up { from { translate: 0 12px; opacity: 0; } to { translate: 0 0; opacity: 1; } }
+  @keyframes cel-swing { from { rotate: -6deg; } to { rotate: 6deg; } }
+  @keyframes cel-spin { to { rotate: 360deg; } }
+
+  /* --- 飛鳥與提示 --- */
+  .birds { position: absolute; inset: -8px; overflow: hidden; pointer-events: none; z-index: 4; }
+  .bird { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; touch-action: manipulation; }
+  .bird::before { content: ""; position: absolute; inset: -14px; }   /* 放大點擊範圍 */
+  .bird svg { display: block; width: 100%; height: 100%; overflow: visible; shape-rendering: crispEdges; }
+  .bird .f1 { animation: bf1 var(--fp, .4s) steps(1) infinite; } .bird .f2 { animation: bf2 var(--fp, .4s) steps(1) infinite; }
+  @keyframes bf1 { 0% { opacity: 1; } 50% { opacity: 0; } } @keyframes bf2 { 0% { opacity: 0; } 50% { opacity: 1; } }
+  body.drag .bird { pointer-events: none; }
+  #hintBadge { position: fixed; left: 12px; top: 10px; z-index: 60; width: 36px; height: 36px; padding: 0; font-size: 16px; line-height: 36px; text-align: center; color: var(--l6); }
+  #hintBadge.has { color: var(--ink); background: var(--l8); animation: px-hop .6s steps(2) infinite; }
+  #hintBadge.has.armed { animation: none; }
+  #birdToast { position: fixed; left: 50%; top: 56px; translate: -50% 0; z-index: 65; max-width: 90vw; padding: 8px 16px; background: var(--cream); color: var(--ink); font-size: 14px; line-height: 1.5; text-align: center; font-weight: 700;
+               box-shadow: var(--notch-ink), var(--px) calc(var(--px) * 2) 0 0 var(--ink); visibility: hidden; pointer-events: none; }
+  #birdToast.on { visibility: visible; }
+  /* 提示光圈：黃色缺角環逐格閃爍 */
+  .tile.hint-ring { z-index: 6; animation: hint-blink .6s steps(2) infinite; }
+  .cell.hint-ring::before { animation: hint-blink-cell .6s steps(2) infinite; }
+  @keyframes hint-blink { 0%, 100% { box-shadow: inset var(--px) var(--px) 0 0 var(--tan), inset calc(var(--px) * -1) calc(var(--px) * -1) 0 0 var(--ink), 0 calc(var(--px) * -2) 0 0 var(--l8), 0 calc(var(--px) * 2) 0 0 var(--l8), calc(var(--px) * -2) 0 0 0 var(--l8), calc(var(--px) * 2) 0 0 0 var(--l8), var(--notch-ink); }
+                          50% { box-shadow: inset var(--px) var(--px) 0 0 var(--tan), inset calc(var(--px) * -1) calc(var(--px) * -1) 0 0 var(--ink), 0 calc(var(--px) * -3) 0 0 var(--l8), 0 calc(var(--px) * 3) 0 0 var(--l8), calc(var(--px) * -3) 0 0 0 var(--l8), calc(var(--px) * 3) 0 0 0 var(--l8), var(--notch-ink); } }
+  @keyframes hint-blink-cell { 0%, 100% { background: var(--l8); } 50% { background: var(--white); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; }
+    .bird .f2 { display: none; }
+    .tile.hint-ring { box-shadow: inset var(--px) var(--px) 0 0 var(--tan), inset calc(var(--px) * -1) calc(var(--px) * -1) 0 0 var(--ink), 0 calc(var(--px) * -3) 0 0 var(--l8), 0 calc(var(--px) * 3) 0 0 var(--l8), calc(var(--px) * -3) 0 0 0 var(--l8), calc(var(--px) * 3) 0 0 0 var(--l8), var(--notch-ink); }
+    .cell.hint-ring::before { background: var(--l8); } }
+</style>
+</head>
+<body>
+<div id="hdr"><h1>成語連線填字</h1><div class="sub" id="sub"></div></div>
+<div id="defDlg" role="dialog" aria-label="成語釋義"><div class="dt"></div><div class="dd"></div><button type="button" id="defClose">關閉</button></div>
+<div id="cel" role="dialog" aria-label="恭喜過關">
+  <div id="celRays" aria-hidden="true"></div>
+  <canvas id="celFx" aria-hidden="true"></canvas>
+  <svg id="celL1" class="cel-lantern" viewBox="0 0 14 24" aria-hidden="true"><use href="#celLan"/></svg>
+  <svg id="celL2" class="cel-lantern" viewBox="0 0 14 24" aria-hidden="true"><use href="#celLan"/></svg>
+  <div id="celBanner"><div class="seal" aria-hidden="true">賀</div><div class="txt"><span>恭</span><span>喜</span><span>過</span><span>關</span></div><div class="sub" id="celSub"></div>
+    <div class="btns"><button type="button" id="celNext"></button><button type="button" id="celStay" class="cel-ghost">留在本關</button></div></div>
+</div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><g id="celLan"><rect x="6" y="0" width="1" height="1" fill="var(--ink)"/><rect x="7" y="0" width="1" height="1" fill="var(--ink)"/><rect x="6" y="1" width="1" height="1" fill="var(--ink)"/><rect x="7" y="1" width="1" height="1" fill="var(--ink)"/><rect x="4" y="2" width="1" height="1" fill="var(--l8)"/><rect x="5" y="2" width="1" height="1" fill="var(--l8)"/><rect x="6" y="2" width="1" height="1" fill="var(--l8)"/><rect x="7" y="2" width="1" height="1" fill="var(--l8)"/><rect x="8" y="2" width="1" height="1" fill="var(--l8)"/><rect x="9" y="2" width="1" height="1" fill="var(--l8)"/><rect x="5" y="3" width="1" height="1" fill="var(--l1)"/><rect x="6" y="3" width="1" height="1" fill="var(--l1)"/><rect x="7" y="3" width="1" height="1" fill="var(--l1)"/><rect x="8" y="3" width="1" height="1" fill="var(--l1)"/><rect x="3" y="4" width="1" height="1" fill="var(--l4)"/><rect x="4" y="4" width="1" height="1" fill="var(--l4)"/><rect x="5" y="4" width="1" height="1" fill="var(--l1)"/><rect x="6" y="4" width="1" height="1" fill="var(--l1)"/><rect x="7" y="4" width="1" height="1" fill="var(--l1)"/><rect x="8" y="4" width="1" height="1" fill="var(--l1)"/><rect x="9" y="4" width="1" height="1" fill="var(--l1)"/><rect x="10" y="4" width="1" height="1" fill="var(--l1)"/><rect x="2" y="5" width="1" height="1" fill="var(--l4)"/><rect x="3" y="5" width="1" height="1" fill="var(--l4)"/><rect x="4" y="5" width="1" height="1" fill="var(--l1)"/><rect x="5" y="5" width="1" height="1" fill="var(--l1)"/><rect x="6" y="5" width="1" height="1" fill="var(--l1)"/><rect x="7" y="5" width="1" height="1" fill="var(--l1)"/><rect x="8" y="5" width="1" height="1" fill="var(--l1)"/><rect x="9" y="5" width="1" height="1" fill="var(--l1)"/><rect x="10" y="5" width="1" height="1" fill="var(--l1)"/><rect x="11" y="5" width="1" height="1" fill="var(--l1)"/><rect x="2" y="6" width="1" height="1" fill="var(--ink)"/><rect x="3" y="6" width="1" height="1" fill="var(--ink)"/><rect x="4" y="6" width="1" height="1" fill="var(--ink)"/><rect x="5" y="6" width="1" height="1" fill="var(--ink)"/><rect x="6" y="6" width="1" height="1" fill="var(--ink)"/><rect x="7" y="6" width="1" height="1" fill="var(--ink)"/><rect x="8" y="6" width="1" height="1" fill="var(--ink)"/><rect x="9" y="6" width="1" height="1" fill="var(--ink)"/><rect x="10" y="6" width="1" height="1" fill="var(--ink)"/><rect x="11" y="6" width="1" height="1" fill="var(--ink)"/><rect x="1" y="7" width="1" height="1" fill="var(--l4)"/><rect x="2" y="7" width="1" height="1" fill="var(--l4)"/><rect x="3" y="7" width="1" height="1" fill="var(--l1)"/><rect x="4" y="7" width="1" height="1" fill="var(--l1)"/><rect x="5" y="7" width="1" height="1" fill="var(--l1)"/><rect x="6" y="7" width="1" height="1" fill="var(--l1)"/><rect x="7" y="7" width="1" height="1" fill="var(--l1)"/><rect x="8" y="7" width="1" height="1" fill="var(--l1)"/><rect x="9" y="7" width="1" height="1" fill="var(--l1)"/><rect x="10" y="7" width="1" height="1" fill="var(--l1)"/><rect x="11" y="7" width="1" height="1" fill="var(--l1)"/><rect x="12" y="7" width="1" height="1" fill="var(--l1)"/><rect x="1" y="8" width="1" height="1" fill="var(--l4)"/><rect x="2" y="8" width="1" height="1" fill="var(--l4)"/><rect x="3" y="8" width="1" height="1" fill="var(--l1)"/><rect x="4" y="8" width="1" height="1" fill="var(--l1)"/><rect x="5" y="8" width="1" height="1" fill="var(--l1)"/><rect x="6" y="8" width="1" height="1" fill="var(--l1)"/><rect x="7" y="8" width="1" height="1" fill="var(--l1)"/><rect x="8" y="8" width="1" height="1" fill="var(--l1)"/><rect x="9" y="8" width="1" height="1" fill="var(--l1)"/><rect x="10" y="8" width="1" height="1" fill="var(--l1)"/><rect x="11" y="8" width="1" height="1" fill="var(--l1)"/><rect x="12" y="8" width="1" height="1" fill="var(--l1)"/><rect x="1" y="9" width="1" height="1" fill="var(--l4)"/><rect x="2" y="9" width="1" height="1" fill="var(--l4)"/><rect x="3" y="9" width="1" height="1" fill="var(--l1)"/><rect x="4" y="9" width="1" height="1" fill="var(--l1)"/><rect x="5" y="9" width="1" height="1" fill="var(--l1)"/><rect x="6" y="9" width="1" height="1" fill="var(--l1)"/><rect x="7" y="9" width="1" height="1" fill="var(--l1)"/><rect x="8" y="9" width="1" height="1" fill="var(--l1)"/><rect x="9" y="9" width="1" height="1" fill="var(--l1)"/><rect x="10" y="9" width="1" height="1" fill="var(--l1)"/><rect x="11" y="9" width="1" height="1" fill="var(--l1)"/><rect x="12" y="9" width="1" height="1" fill="var(--l1)"/><rect x="1" y="10" width="1" height="1" fill="var(--ink)"/><rect x="2" y="10" width="1" height="1" fill="var(--ink)"/><rect x="3" y="10" width="1" height="1" fill="var(--ink)"/><rect x="4" y="10" width="1" height="1" fill="var(--ink)"/><rect x="5" y="10" width="1" height="1" fill="var(--ink)"/><rect x="6" y="10" width="1" height="1" fill="var(--ink)"/><rect x="7" y="10" width="1" height="1" fill="var(--ink)"/><rect x="8" y="10" width="1" height="1" fill="var(--ink)"/><rect x="9" y="10" width="1" height="1" fill="var(--ink)"/><rect x="10" y="10" width="1" height="1" fill="var(--ink)"/><rect x="11" y="10" width="1" height="1" fill="var(--ink)"/><rect x="12" y="10" width="1" height="1" fill="var(--ink)"/><rect x="1" y="11" width="1" height="1" fill="var(--l4)"/><rect x="2" y="11" width="1" height="1" fill="var(--l4)"/><rect x="3" y="11" width="1" height="1" fill="var(--l1)"/><rect x="4" y="11" width="1" height="1" fill="var(--l1)"/><rect x="5" y="11" width="1" height="1" fill="var(--l1)"/><rect x="6" y="11" width="1" height="1" fill="var(--l1)"/><rect x="7" y="11" width="1" height="1" fill="var(--l1)"/><rect x="8" y="11" width="1" height="1" fill="var(--l1)"/><rect x="9" y="11" width="1" height="1" fill="var(--l1)"/><rect x="10" y="11" width="1" height="1" fill="var(--l1)"/><rect x="11" y="11" width="1" height="1" fill="var(--l1)"/><rect x="12" y="11" width="1" height="1" fill="var(--l1)"/><rect x="1" y="12" width="1" height="1" fill="var(--l4)"/><rect x="2" y="12" width="1" height="1" fill="var(--l4)"/><rect x="3" y="12" width="1" height="1" fill="var(--l1)"/><rect x="4" y="12" width="1" height="1" fill="var(--l1)"/><rect x="5" y="12" width="1" height="1" fill="var(--l1)"/><rect x="6" y="12" width="1" height="1" fill="var(--l1)"/><rect x="7" y="12" width="1" height="1" fill="var(--l1)"/><rect x="8" y="12" width="1" height="1" fill="var(--l1)"/><rect x="9" y="12" width="1" height="1" fill="var(--l1)"/><rect x="10" y="12" width="1" height="1" fill="var(--l1)"/><rect x="11" y="12" width="1" height="1" fill="var(--l1)"/><rect x="12" y="12" width="1" height="1" fill="var(--l1)"/><rect x="1" y="13" width="1" height="1" fill="var(--l4)"/><rect x="2" y="13" width="1" height="1" fill="var(--l4)"/><rect x="3" y="13" width="1" height="1" fill="var(--l1)"/><rect x="4" y="13" width="1" height="1" fill="var(--l1)"/><rect x="5" y="13" width="1" height="1" fill="var(--l1)"/><rect x="6" y="13" width="1" height="1" fill="var(--l1)"/><rect x="7" y="13" width="1" height="1" fill="var(--l1)"/><rect x="8" y="13" width="1" height="1" fill="var(--l1)"/><rect x="9" y="13" width="1" height="1" fill="var(--l1)"/><rect x="10" y="13" width="1" height="1" fill="var(--l1)"/><rect x="11" y="13" width="1" height="1" fill="var(--l1)"/><rect x="12" y="13" width="1" height="1" fill="var(--l1)"/><rect x="1" y="14" width="1" height="1" fill="var(--ink)"/><rect x="2" y="14" width="1" height="1" fill="var(--ink)"/><rect x="3" y="14" width="1" height="1" fill="var(--ink)"/><rect x="4" y="14" width="1" height="1" fill="var(--ink)"/><rect x="5" y="14" width="1" height="1" fill="var(--ink)"/><rect x="6" y="14" width="1" height="1" fill="var(--ink)"/><rect x="7" y="14" width="1" height="1" fill="var(--ink)"/><rect x="8" y="14" width="1" height="1" fill="var(--ink)"/><rect x="9" y="14" width="1" height="1" fill="var(--ink)"/><rect x="10" y="14" width="1" height="1" fill="var(--ink)"/><rect x="11" y="14" width="1" height="1" fill="var(--ink)"/><rect x="12" y="14" width="1" height="1" fill="var(--ink)"/><rect x="2" y="15" width="1" height="1" fill="var(--l4)"/><rect x="3" y="15" width="1" height="1" fill="var(--l4)"/><rect x="4" y="15" width="1" height="1" fill="var(--l1)"/><rect x="5" y="15" width="1" height="1" fill="var(--l1)"/><rect x="6" y="15" width="1" height="1" fill="var(--l1)"/><rect x="7" y="15" width="1" height="1" fill="var(--l1)"/><rect x="8" y="15" width="1" height="1" fill="var(--l1)"/><rect x="9" y="15" width="1" height="1" fill="var(--l1)"/><rect x="10" y="15" width="1" height="1" fill="var(--l1)"/><rect x="11" y="15" width="1" height="1" fill="var(--l1)"/><rect x="2" y="16" width="1" height="1" fill="var(--l4)"/><rect x="3" y="16" width="1" height="1" fill="var(--l4)"/><rect x="4" y="16" width="1" height="1" fill="var(--l1)"/><rect x="5" y="16" width="1" height="1" fill="var(--l1)"/><rect x="6" y="16" width="1" height="1" fill="var(--l1)"/><rect x="7" y="16" width="1" height="1" fill="var(--l1)"/><rect x="8" y="16" width="1" height="1" fill="var(--l1)"/><rect x="9" y="16" width="1" height="1" fill="var(--l1)"/><rect x="10" y="16" width="1" height="1" fill="var(--l1)"/><rect x="11" y="16" width="1" height="1" fill="var(--l1)"/><rect x="3" y="17" width="1" height="1" fill="var(--l4)"/><rect x="4" y="17" width="1" height="1" fill="var(--l4)"/><rect x="5" y="17" width="1" height="1" fill="var(--l1)"/><rect x="6" y="17" width="1" height="1" fill="var(--l1)"/><rect x="7" y="17" width="1" height="1" fill="var(--l1)"/><rect x="8" y="17" width="1" height="1" fill="var(--l1)"/><rect x="9" y="17" width="1" height="1" fill="var(--l1)"/><rect x="10" y="17" width="1" height="1" fill="var(--l1)"/><rect x="5" y="18" width="1" height="1" fill="var(--l1)"/><rect x="6" y="18" width="1" height="1" fill="var(--l1)"/><rect x="7" y="18" width="1" height="1" fill="var(--l1)"/><rect x="8" y="18" width="1" height="1" fill="var(--l1)"/><rect x="4" y="19" width="1" height="1" fill="var(--l8)"/><rect x="5" y="19" width="1" height="1" fill="var(--l8)"/><rect x="6" y="19" width="1" height="1" fill="var(--l8)"/><rect x="7" y="19" width="1" height="1" fill="var(--l8)"/><rect x="8" y="19" width="1" height="1" fill="var(--l8)"/><rect x="9" y="19" width="1" height="1" fill="var(--l8)"/><rect x="5" y="20" width="1" height="1" fill="var(--l8)"/><rect x="7" y="20" width="1" height="1" fill="var(--l8)"/><rect x="9" y="20" width="1" height="1" fill="var(--l8)"/><rect x="5" y="21" width="1" height="1" fill="var(--l8)"/><rect x="7" y="21" width="1" height="1" fill="var(--l8)"/><rect x="9" y="21" width="1" height="1" fill="var(--l8)"/><rect x="5" y="22" width="1" height="1" fill="var(--l8)"/><rect x="7" y="22" width="1" height="1" fill="var(--l8)"/><rect x="9" y="22" width="1" height="1" fill="var(--l8)"/><rect x="5" y="23" width="1" height="1" fill="var(--l8)"/><rect x="7" y="23" width="1" height="1" fill="var(--l8)"/><rect x="9" y="23" width="1" height="1" fill="var(--l8)"/><text x="7" y="13.6" text-anchor="middle" font-size="5" font-weight="700" fill="var(--l8)" shape-rendering="auto">福</text></g></defs></svg>
+<button id="hintBadge" type="button" aria-label="提示">提</button>
+<div id="birdToast" role="status" aria-live="polite"></div>
+<button id="sndBtn" type="button" class="off" aria-label="音效（預設靜音）" aria-pressed="false" title="音效：關（點一下開啟）">♪</button>
+<button id="aboutBtn" type="button" aria-label="資料來源與授權" aria-expanded="false" title="資料來源與授權">ⓘ</button>
+<div id="wrap">
+  <div id="grid"></div>
+  <div id="side">
+    <div id="lines"></div>
+    <div id="bank"></div>
+    <div id="msg"></div>
+    <div id="btns"><button id="undo">全部收回</button><button id="reset">重來</button><button id="restart">重新開局</button><span id="nav"></span></div>
+    <div id="foot" role="dialog" aria-label="資料來源與授權"><div class="about-title">資料來源與授權</div>資料來源：中華民國教育部（Ministry of Education, R.O.C.）。《成語典》（版本編號：2020_20260929）網址：<a href="http://dict.idioms.moe.edu.tw/" target="_blank" rel="noopener">http://dict.idioms.moe.edu.tw/</a><br>採「創用CC－姓名標示－禁止改作 臺灣3.0版」授權（<a href="http://creativecommons.org/licenses/by-nd/3.0/tw/legalcode" target="_blank" rel="noopener">條款</a>、<a href="data/idiomsdict_10409.odt" target="_blank">教育部公眾授權使用說明</a>）。本遊戲僅挑選四字詞條，未修改條目內容。<button id="aboutClose" type="button">關閉</button></div>
+  </div>
+</div>
+
+<script src="data/idioms_words.js"></script>
+<script src="data/levels.js"></script>
+<script>
+(() => {
+const ALL = window.LEVELS, WORDS = new Set(window.IDIOMS);   // ALL：200 關題庫（10 個星級 × 每級 20 關）
+const TIER_N = 10, PER_TIER = 20, BLOCK = 10, TIER_NAMES = ['入門', '初學', '簡單', '輕鬆', '普通', '進階', '困難', '高手', '專家', '挑戰'];
+const stars = t => '★' + t;   // 星級顯示成「★7」，10 級時不會太長
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// 每次開局排出本輪關卡順序：星級依序往上；同星級內，每 10 關為一個難度區塊（題庫已依難度排序），區塊內各自洗牌
+function makeRun() {
+  const run = [];
+  for (let t = 1; t <= TIER_N; t++) {
+    const lv = ALL.filter(l => l.tier === t).sort((a, b) => a.idx - b.idx);
+    for (let i = 0; i < lv.length; i += BLOCK) run.push(...shuffle(lv.slice(i, i + BLOCK)));
+  }
+  return run;
+}
+let LEVELS = makeRun(), cur = 0, L = LEVELS[0];
+// ---------- 存檔（localStorage）：記住本輪關卡順序、目前進度與提示。以「關」為單位，關卡中途的填字不存 ----------
+const SAVE_KEY = 'idiomGame.pixel.save.v1';   // 與紙雕版分開存，兩版進度互不影響
+let savePos = 0, saveReady = false;   // saveReady：啟動時先讀檔、讀完才允許寫入，避免初始畫面把舊存檔蓋掉
+const lvId = l => l.tier + '-' + l.idx;
+const dataVer = () => { let h = 0; const t = ALL.map(l => lvId(l) + l.lines[0].word).join('|'); for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return ALL.length + ':' + h; };   // 題庫改版後舊存檔自動作廢
+function saveProgress(pos) {
+  if (pos !== undefined) savePos = pos;
+  if (!saveReady) return;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: dataVer(), order: LEVELS.map(lvId), cur: savePos, hint: (typeof hint === 'number' && hint > 0) ? 1 : 0 })); } catch (_) {}   // 無痕模式等無法儲存時就略過
+}
+function clearSave() { try { localStorage.removeItem(SAVE_KEY); } catch (_) {} }
+function loadSave() {
+  try {
+    const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    if (!d || d.v !== dataVer() || !Array.isArray(d.order) || d.order.length !== ALL.length) return null;
+    const map = new Map(ALL.map(l => [lvId(l), l])), run = d.order.map(id => map.get(id));
+    if (run.some(x => !x) || new Set(run).size !== run.length || !(d.cur >= 0 && d.cur < run.length)) return null;
+    LEVELS = run; cur = d.cur | 0; return { hint: d.hint ? 1 : 0 };
+  } catch (_) { return null; }
+}
+const tierOf = i => Math.floor(i / PER_TIER) + 1, posOf = i => i % PER_TIER;
+const COLORS = ['#d8443c', '#3f6fd8', '#8c52b8', '#ec8a2c', '#3fae5a', '#8d90a6', '#e86fa6', '#e8c93a', '#9a6238', '#38b6c8'];   // 像素色票的 10 條線顏色（紅藍紫橙綠灰粉黃棕青）
+const badgeInk = c => c === '#e8c93a' ? '#1b1c33' : '#fff';   // 黃色徽章用墨黑字
+const ARROW = { LR: '→', RL: '←', TB: '↓', BT: '↑', DR: '↘', DL: '↙', UL: '↖', UR: '↗' };
+const key = (r, c) => r + ',' + c;
+
+// ===== 測試模式：正式上線前把 TEST_MODE 改成 false，或整段刪除 =====
+const TEST_MODE = false;
+function renderTest() {
+  let bar = document.getElementById('testbar');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'testbar'; document.getElementById('hdr').appendChild(bar); }
+  bar.innerHTML = '<span>測試：</span>';
+  for (let t = 1; t <= TIER_N; t++) {
+    const b = document.createElement('button'); b.textContent = '★' + t; if (t === tierOf(cur)) b.className = 'on';
+    b.onclick = () => { cur = (t - 1) * PER_TIER; build(); }; bar.appendChild(b);
+  }
+  [['◀', -1], ['▶', 1], ['本星末關', 0]].forEach(([txt, d]) => {
+    const b = document.createElement('button'); b.textContent = txt;
+    b.onclick = () => { cur = d ? Math.max(0, Math.min(LEVELS.length - 1, cur + d)) : tierOf(cur) * PER_TIER - 1; build(); }; bar.appendChild(b);
+  });
+  const f = document.createElement('button'); f.className = 'fill'; f.textContent = '一鍵填入答案＋顯示釋義';
+  f.onclick = () => { // 先全部收回，再把每個留白格放入正確的字牌，最後重算（成語線成立就會顯示釋義）
+    Object.keys(state).forEach(k => take(k));
+    Object.keys(state).filter(k => state[k].hidden).forEach(k => {
+      const t = tiles.find(t => !t.used && t.ch === state[k].ans); if (t) place(k, t);
+    });
+    refreshLines();
+  };
+  bar.appendChild(f);
+}
+
+// 每關一組像素景色（依關卡編號循環）。全部只用 16 色色票
+const THEMES = [
+  { name: '春山', shape: 0, sky: '#9fd3e8', sun: '#e8c93a', cloud: '#ffffff', m: ['#8d90a6', '#3fae5a', '#2e6b45'] },
+  { name: '夏嶺', shape: 1, sky: '#9fd3e8', sun: '#e8c93a', cloud: '#ffffff', m: ['#38b6c8', '#3fae5a', '#2e6b45'] },
+  { name: '秋楓', shape: 0, sky: '#f4e8c8', sun: '#ec8a2c', cloud: '#ffffff', m: ['#c9a56b', '#ec8a2c', '#9a6238'] },
+  { name: '冬雪', shape: 1, sky: '#9fd3e8', sun: '#ffffff', cloud: '#ffffff', m: ['#ffffff', '#8d90a6', '#ffffff'], snow: true },
+  { name: '夜月', shape: 0, sky: '#1b1c33', sun: '#f4e8c8', cloud: '#8c52b8', m: ['#8c52b8', '#3f6fd8', '#2e6b45'], stars: true }
+];
+const SUN_BMP = ['..XXX..', '.XXXXX.', 'XXXXXXX', 'XXXXXXX', 'XXXXXXX', '.XXXXX.', '..XXX..'];
+const CLOUD_BMP = ['...XXXX.....', '..XXXXXXX...', '.XXXXXXXXXX.', 'XXXXXXXXXXXX'];
+const PXU = 4;   // 背景像素格 = 4 個螢幕像素（與桌機 --px 相同）
+function bmRects(rows, x, y, map) {   // 文字點陣 → <rect>，同列相連的像素合併成一個長條
+  let out = '';
+  rows.forEach((row, j) => { let i = 0; while (i < row.length) { const c = map[row[i]]; if (!c) { i++; continue; } let k = i; while (k < row.length && row[k] === row[i]) k++; out += `<rect x="${x + i}" y="${y + j}" width="${k - i}" height="1" fill="${c}"/>`; i = k; } });
+  return out;
+}
+function bgArt(i, W, H) {
+  const t = THEMES[i % THEMES.length];
+  let h = `<rect width="${W}" height="${H}" fill="${t.sky}"/>`;
+  if (t.stars) [[8, 6], [20, 12], [34, 5], [50, 14], [66, 7], [78, 18], [14, 24]].forEach(([x, y]) => { h += `<rect x="${x % W}" y="${y}" width="1" height="1" fill="#ffffff"/>`; });
+  h += bmRects(SUN_BMP, Math.max(2, W - 12), 3, { X: t.sun });
+  h += bmRects(CLOUD_BMP, 5, 8, { X: t.cloud }) + bmRects(CLOUD_BMP, Math.round(W * .5), 18, { X: t.cloud });
+  const ridge = (base, amp, per, col, snowCap) => {
+    let r = '';
+    for (let x = 0; x < W; x++) {
+      const p = (x / per) % 2, tri = t.shape ? Math.abs(p - 1) : Math.abs(Math.sin(x / per * Math.PI / 1.0));
+      const y = base - Math.round(amp * (t.shape ? 1 - tri : tri));
+      r += `<rect x="${x}" y="${y}" width="1" height="${H - y}" fill="${col}"/>`;
+      if (snowCap && y < base - amp * .6) r += `<rect x="${x}" y="${y}" width="1" height="2" fill="#ffffff"/>`;
+    }
+    return r;
+  };
+  const b = H * .6;
+  h += ridge(Math.round(b), Math.round(H * .13), 9, t.m[0], t.snow) + ridge(Math.round(b + H * .13), Math.round(H * .1), 6, t.m[1], false) + ridge(Math.round(b + H * .27), Math.round(H * .05), 5, t.m[2], false);
+  if (t.snow) [[10, 14], [30, 22], [54, 12], [72, 26], [90, 16]].forEach(([x, y]) => { h += `<rect x="${x % W}" y="${y}" width="1" height="1" fill="#ffffff"/>`; });
+  return h;
+}
+function renderArt() {   // 依目前盤面大小重畫底圖（fit() 每次調整尺寸後呼叫）；viewBox 以像素格為單位，放大後邊緣才不會糊
+  const art = document.querySelector('.bgart'), gr = document.getElementById('grid');
+  if (!art || !gr) return;
+  const w = parseFloat(gr.style.width) + 16, hh = parseFloat(gr.style.height) + 16;
+  if (!(w > 0 && hh > 0)) return;
+  const W = Math.round(w / PXU), H = Math.round(hh / PXU);
+  art.setAttribute('viewBox', `0 0 ${W} ${H}`); art.innerHTML = bgArt(cur, W, H);
+}
+let cellEl, state, selected, tiles, bounds;
+let sel = null, curLine = 0, dragMoved = false, tapTook = false;   // 點選放字：目前選取的空格、所在的成語線
+const MAXR = Math.max(...ALL.map(l => Math.max(...l.cells.map(x => x.r)) - Math.min(...l.cells.map(x => x.r)) + 1));
+const MAXC = Math.max(...ALL.map(l => Math.max(...l.cells.map(x => x.c)) - Math.min(...l.cells.map(x => x.c)) + 1));
+
+// 依視窗大小決定格子尺寸：寬螢幕要在一個畫面內放得下（不用捲動）
+function fit() {
+  if (!bounds) return;
+  const rows = MAXR, cols = MAXC;   // 以所有關卡中最大的範圍計算，每一關格子與盤面大小都相同
+  const wide = innerWidth >= 860;
+  const root = document.documentElement.style;
+  const hdrH = document.getElementById('hdr').offsetHeight;
+  let cell;
+  if (wide) {
+    const availH = innerHeight - hdrH - 30;
+    const availW = innerWidth - 380 - 24 - 30;
+    cell = Math.min(availW / cols, availH / rows) - 4;
+    cell = Math.max(32, Math.min(68, Math.floor(cell)));
+    cell = Math.floor(cell / 4) * 4;   // 像素版：格子取 4px（--px）的整數倍
+    root.setProperty('--tile', (innerHeight < 760 ? 40 : 48) + 'px');
+  } else {
+    // 手機：候選字固定在畫面下方（隨時可拖），盤面佔滿寬度，說明列表放在盤面下方可捲動
+    const tile = Math.floor(Math.max(32, Math.min(46, Math.floor((innerWidth - 16 - 7 * 4) / 8))) / 2) * 2;   // 手機 --px 是 2px，取偶數
+    root.setProperty('--tile', tile + 'px');
+    const bankH = document.getElementById('bank').offsetHeight + 16;
+    root.setProperty('--bankH', bankH + 'px');
+    const byW = Math.floor((innerWidth - 16 - (cols - 1) * 4) / cols);
+    const byH = Math.floor((innerHeight - hdrH - bankH - 24 - (rows - 1) * 4) / rows);
+    cell = Math.max(28, Math.min(68, byW, Math.max(byH, 28)));
+    cell = Math.floor(cell / 2) * 2;   // 手機：格子取 2px（--px）的整數倍
+  }
+  root.setProperty('--cell', cell + 'px');
+  const gr = document.getElementById('grid');
+  gr.style.width = (cols * cell + (cols - 1) * 4) + 'px'; gr.style.height = (rows * cell + (rows - 1) * 4) + 'px';
+  renderArt();
+  // 右側欄太高放不下時，切成精簡版（線條、候選字都縮小）
+  const side = document.getElementById('side');
+  document.body.classList.remove('compact', 'tight', 'tiny');
+  if (wide) [['compact', 32], ['tight', 28], ['tiny', 24]].some(([cls, tl]) => {   // 逐級縮小，直到右側欄放得進視窗高度
+    if (side.offsetHeight <= innerHeight - hdrH - 24) return true;
+    document.body.classList.add(cls); root.setProperty('--tile', tl + 'px'); return false;
+  });
+}
+addEventListener('resize', fit);
+
+function build() {
+  if (typeof celHide === 'function' && typeof celEl !== 'undefined') celHide();   // 換關或重來時關掉慶祝畫面
+  L = LEVELS[cur]; saveProgress(cur);
+  document.getElementById('sub').textContent = `${stars(tierOf(cur))} ${TIER_NAMES[tierOf(cur) - 1]}　第 ${posOf(cur) + 1} / ${PER_TIER} 關`;
+  renderNav(false);
+  // 只顯示有用到的範圍，不浪費空白列／欄
+  bounds = { r0: Math.min(...L.cells.map(x => x.r)), r1: Math.max(...L.cells.map(x => x.r)),
+             c0: Math.min(...L.cells.map(x => x.c)), c1: Math.max(...L.cells.map(x => x.c)) };
+  fit();
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  const art = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  art.setAttribute('class', 'bgart'); art.setAttribute('preserveAspectRatio', 'none'); art.setAttribute('aria-hidden', 'true');
+  grid.appendChild(art); renderArt();
+  grid.style.gridTemplateColumns = `repeat(${bounds.c1 - bounds.c0 + 1}, var(--cell))`; grid.style.gridTemplateRows = `repeat(${bounds.r1 - bounds.r0 + 1}, var(--cell))`;
+  cellEl = {}; state = {}; selected = null; sel = null; curLine = 0;
+  // 每個格子屬於哪些線
+  const member = {};
+  L.lines.forEach((ln, i) => ln.cells.forEach(([r, c], k) => { (member[key(r, c)] ||= []).push({ i, k }); }));
+  for (let r = bounds.r0; r <= bounds.r1; r++) for (let c = bounds.c0; c <= bounds.c1; c++) {
+    const el = document.createElement('div'); el.className = 'cell empty'; grid.appendChild(el);
+    const info = L.cells.find(x => x.r === r && x.c === c);
+    if (!info) continue;
+    el.className = 'cell used'; cellEl[key(r, c)] = el;
+    state[key(r, c)] = { ans: info.ch, hidden: info.hidden, val: info.hidden ? '' : info.ch, tile: null };
+    el.dataset.k = key(r, c);
+    const chEl = document.createElement('span'); chEl.className = 'ch'; chEl.textContent = info.hidden ? '' : info.ch; el.appendChild(chEl);
+    const ms = member[key(r, c)];
+    // 多條線交叉：把顏色交給 CSS（彩色紙邊 ::after / ::before），格子本體的 box-shadow 留給紙的厚度
+    ms.slice(0, 3).forEach((m, n) => el.style.setProperty('--lc' + (n + 1), COLORS[m.i % COLORS.length])); el.dataset.n = Math.min(ms.length, 3);
+    el.style.borderColor = 'transparent';
+    ms.filter(m => m.k === 0).forEach((m, n) => {
+      const b = document.createElement('span'); b.className = 'badge';
+      b.style.background = COLORS[m.i % COLORS.length]; b.style.color = badgeInk(COLORS[m.i % COLORS.length]); b.style.marginLeft = (n * 22) + 'px';
+      b.textContent = (m.i + 1) + ARROW[L.lines[m.i].dir]; el.appendChild(b);
+    });
+    if (info.hidden) {
+      el.classList.add('hidden');
+      el.addEventListener('pointerdown', e => { if (state[key(r, c)].val) startDrag(e, { type: 'cell', k: key(r, c) }, el); });
+      el.addEventListener('click', () => { if (!dragMoved && !tapTook && !state[key(r, c)].val) { selectCell(key(r, c)); } });   // 點空格＝選取它
+    }
+  }
+  // 側欄
+  const box = document.getElementById('lines'); box.innerHTML = '';
+  L.lines.forEach((ln, i) => {
+    const d = document.createElement('div'); d.className = 'line'; d.id = 'ln' + i;
+    d.style.borderLeftColor = COLORS[i % COLORS.length];
+    d.innerHTML = `<span class="no" style="background:${COLORS[i % COLORS.length]};color:${badgeInk(COLORS[i % COLORS.length])}">${i + 1}${ARROW[ln.dir]}</span><span class="t">＿＿＿＿</span><span class="d"></span><button type="button" class="info" hidden aria-label="查看釋義" title="查看釋義">ⓘ</button>`
+    d.querySelector('.info').addEventListener('click', () => openDef(d));;
+    d.addEventListener('click', e => { if (!e.target.closest('.info')) selectLine(i); });   // 點成語列＝選取該線第一個空格
+    box.appendChild(d);
+  });
+  // 候選字：所有留白答案 + 4 個干擾字
+  const answers = Object.values(state).filter(s => s.hidden).map(s => s.ans);
+  const pool = [...WORDS].join('').split('').filter(ch => !answers.includes(ch));
+  const decoys = [];
+  while (decoys.length < (L.decoys || 4)) { const ch = pool[Math.floor(Math.random() * pool.length)]; if (!decoys.includes(ch)) decoys.push(ch); }
+  const chars = [...answers, ...decoys].sort(() => Math.random() - .5);
+  const bank = document.getElementById('bank'); bank.innerHTML = ''; tiles = [];
+  chars.forEach((ch, idx) => {
+    const t = document.createElement('div'); t.className = 'tile'; t.textContent = ch; bank.appendChild(t);
+    const tile = { ch, el: t, used: false }; tiles.push(tile);
+    t.addEventListener('pointerdown', e => { if (!tile.used) startDrag(e, { type: 'tile', tile }, t); });
+  });
+  document.getElementById('msg').textContent = '';
+  refreshLines();
+  if (TEST_MODE) renderTest();
+  fit();
+  birdsStart();
+}
+
+// ---------- 放字／收回 ----------
+function setChar(k, ch) { cellEl[k].querySelector('.ch').textContent = ch; }
+function take(k) { // 把格子裡的字退回候選區
+  const s = state[k]; if (!s.hidden || !s.val) return;   // 題目給的固定字不能收回
+  s.tile.used = false; s.tile.el.classList.remove('gone'); s.tile = null; s.val = '';
+  setChar(k, ''); cellEl[k].classList.remove('filled', 'bad');
+}
+function place(k, tile) { // 把候選字放進留白格；格子已有字就先退回舊字
+  if (state[k].val) take(k);
+  tile.used = true; tile.el.classList.add('gone'); state[k].tile = tile; state[k].val = tile.ch;
+  setChar(k, tile.ch); cellEl[k].classList.add('filled'); cellEl[k].classList.remove('bad');
+}
+function moveCell(from, to) { // 格子之間拖曳：目標有字就對調
+  const a = state[from].tile, b = state[to].tile;
+  take(from); if (b) take(to);
+  place(to, a); if (b) place(from, b);
+}
+
+// ---------- 拖曳（Pointer Events：滑鼠與手指觸控共用）----------
+function startDrag(e, src, el) {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  e.preventDefault();
+  const label = src.type === 'tile' ? src.tile.ch : state[src.k].val;
+  const touch = e.pointerType === 'touch';
+  const offY = touch ? -52 : 0;                 // 手指觸控時，字塊浮在手指上方，才不會被手指擋住
+  const ghost = document.createElement('div'); ghost.className = 'ghost'; ghost.textContent = label; document.body.appendChild(ghost);
+  const place0 = ev => { ghost.style.left = ev.clientX + 'px'; ghost.style.top = (ev.clientY + offY) + 'px'; };
+  place0(e);
+  el.classList.add('dragging');
+  try { el.setPointerCapture(e.pointerId); } catch (_) {}
+  const x0 = e.clientX, y0 = e.clientY; let moved = false, hot = null;
+  const hit = ev => {
+    const t = document.elementFromPoint(ev.clientX, ev.clientY + offY);
+    const c = t && t.closest ? t.closest('.cell.hidden') : null;
+    return c ? c.dataset.k : null;
+  };
+  const onMove = ev => {
+    if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 6) moved = true;
+    place0(ev);
+    const k = hit(ev);
+    if (k !== hot) { if (hot) cellEl[hot].classList.remove('drop'); hot = k; if (hot) cellEl[hot].classList.add('drop'); }
+  };
+  const finish = (ev, cancelled) => {
+    el.removeEventListener('pointermove', onMove); el.removeEventListener('pointerup', onUp); el.removeEventListener('pointercancel', onCancel);
+    try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+    ghost.remove(); el.classList.remove('dragging'); if (hot) cellEl[hot].classList.remove('drop');
+    if (cancelled) return;
+    const k = hit(ev);
+    if (moved) { dragMoved = true; setTimeout(() => { dragMoved = false; }, 0); }
+    if (src.type === 'tile') { if (!moved) tapTile(src.tile); else if (k) place(k, src.tile); }   // 輕點字牌：放進選取的空格
+    else if (!moved) { take(src.k); selectCell(src.k); tapTook = true; setTimeout(() => { tapTook = false; }, 0); }  // 輕點已填的字：收回，並選取該格
+    else if (k && k !== src.k) moveCell(src.k, k);      // 拖到另一格
+    else if (!k) take(src.k);                           // 拖到格子外：收回候選區
+    refreshLines();
+  };
+  const onUp = ev => finish(ev, false), onCancel = ev => finish(ev, true);
+  el.addEventListener('pointermove', onMove); el.addEventListener('pointerup', onUp); el.addEventListener('pointercancel', onCancel);
+}
+
+// ---------- 點選放字：選空格 → 點字牌放入 → 自動跳到下一個空格 ----------
+const emptyBlank = k => state[k].hidden && !state[k].val;
+const lineKeys = i => L.lines[i].cells.map(([r, c]) => key(r, c));
+function selectCell(k) {
+  sel = k;
+  if (!lineKeys(curLine).includes(k)) { const i = L.lines.findIndex((_, j) => lineKeys(j).includes(k)); if (i >= 0) curLine = i; }
+  syncSel();
+}
+function selectLine(i) {
+  const k = lineKeys(i).find(emptyBlank); curLine = i;
+  if (k) sel = k;
+  syncSel();
+}
+function nextEmpty() {   // 從目前這條線開始找下一個空格（同線優先，找不到就換下一條線）
+  const n = L.lines.length;
+  for (let t = 0; t < n; t++) { const i = (curLine + t) % n, k = lineKeys(i).find(emptyBlank); if (k) { curLine = i; return k; } }
+  return null;
+}
+function tapTile(tile) {
+  if (tile.used) return;
+  if (!sel || !emptyBlank(sel)) sel = nextEmpty();
+  if (!sel) return;
+  place(sel, tile); sel = null;
+  refreshLines();
+}
+function syncSel() {
+  if (!sel || !emptyBlank(sel)) sel = nextEmpty();
+  Object.keys(cellEl).forEach(k => {
+    const inLine = lineKeys(curLine).includes(k);
+    cellEl[k].classList.toggle('sel', k === sel);
+    cellEl[k].classList.toggle('lhl', inLine && emptyBlank(k) && k !== sel);
+  });
+  L.lines.forEach((_, i) => document.getElementById('ln' + i).classList.toggle('cur', i === curLine && !!sel));
+}
+
+function openDef(row) {
+  const dlg = document.getElementById('defDlg');
+  dlg.querySelector('.dt').textContent = row.dataset.word; dlg.querySelector('.dd').textContent = row.dataset.def; dlg.classList.add('open');
+}
+(function () {
+  const dlg = () => document.getElementById('defDlg');
+  document.addEventListener('click', e => { const d = dlg(); if (d.classList.contains('open') && (e.target.id === 'defClose' || (!d.contains(e.target) && !e.target.closest('.info')))) d.classList.remove('open'); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') dlg().classList.remove('open'); });
+})();
+
+function refreshLines() {
+  let allOk = true;
+  L.lines.forEach((ln, i) => {
+    const ks = ln.cells.map(([r, c]) => key(r, c));
+    const word = ks.map(k => state[k].val).join('');
+    const full = ks.every(k => state[k].val);
+    const row = document.getElementById('ln' + i);
+    const valid = full && WORDS.has(word);
+    if (full && !valid) { ks.forEach(k => { if (state[k].hidden) { cellEl[k].classList.remove('bad'); void cellEl[k].offsetWidth; cellEl[k].classList.add('bad'); } }); }
+    else ks.forEach(k => cellEl[k].classList.remove('bad'));
+    row.classList.toggle('ok', valid);
+    // 釋義屬於「題目設定的成語」；玩家若拼出另一個合法成語，就不顯示該釋義
+    const def = word === ln.word ? ln.def : '這是字典中的另一個成語，也算正確！';   // 釋義依授權規定顯示完整原文，不截斷、不遮字
+    row.querySelector('.t').textContent = full ? word : ks.map(k => state[k].val || '＿').join('');
+    row.querySelector('.d').textContent = valid ? '' : (full ? '不是成語，再想想' : '');
+    const ib = row.querySelector('.info'); ib.hidden = !valid; row.dataset.word = word; row.dataset.def = valid ? def : '';
+    if (!valid) allOk = false;
+  });
+  // 格子變綠：它所屬的每條線都已成立
+  Object.keys(cellEl).forEach(k => {
+    const mine = L.lines.map((ln, i) => ({ ln, i })).filter(x => x.ln.cells.some(([r, c]) => key(r, c) === k));
+    cellEl[k].classList.toggle('done', mine.length > 0 && mine.every(x => document.getElementById('ln' + x.i).classList.contains('ok')));
+  });
+  document.getElementById('msg').textContent = allOk ? (cur < LEVELS.length - 1 ? '🎉 過關！可以挑戰下一關' : '🎉 全部關卡完成！') : '';
+  if (hintTarget && (hintTarget.classList.contains('gone') || hintTarget.classList.contains('cell') || !hintTarget.isConnected)) clearHintRing();   // 字牌被用掉、或是標在格子上的提示，下一次更新就收起光圈
+  if (allOk && !celWon) { celWon = true; clearTimeout(celTimer); celTimer = setTimeout(celShow, 450); if (cur < LEVELS.length - 1) saveProgress(cur + 1); else clearSave(); }   // 過關就存「下一關」；全破則清掉存檔   // 剛過關：稍等一下再放慶祝畫面
+  if (!allOk) { celWon = false; clearTimeout(celTimer); }
+  if (allOk) sel = null;
+  syncSel();
+  renderNav(allOk);
+}
+
+function renderNav(won) {
+  const nav = document.getElementById('nav'); nav.innerHTML = '';
+  if (won && cur < LEVELS.length - 1) {
+    const n = document.createElement('button'); n.textContent = '下一關 ▶';
+    n.onclick = () => { cur++; build(); }; nav.appendChild(n);
+  }
+}
+
+// ---------- 過關慶祝（全版動畫）----------
+const celEl = document.getElementById('cel'), celCv = document.getElementById('celFx'), celCtx = celCv.getContext('2d');
+const CEL_COLORS = ['#d8443c', '#e8c93a', '#ec8a2c', '#3fae5a', '#3f6fd8', '#f4e8c8'];
+let celParts = [], celT = 0, celRaf = 0, celLast = 0, celWaves = 0, celW = 0, celH = 0, celWon = false, celTimer = 0;
+const celRnd = (a, b) => a + Math.random() * (b - a);
+const celReduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function celSize() { const d = Math.min(devicePixelRatio || 1, 2); celW = innerWidth; celH = innerHeight; celCv.width = celW * d; celCv.height = celH * d; celCtx.setTransform(d, 0, 0, d, 0, 0); }
+function celDraw() {   // 像素粒子：一律畫成對齊 4px 格線的方塊，不旋轉、不模糊、不半透明
+  celCtx.clearRect(0, 0, celW, celH);
+  for (const p of celParts) {
+    const x = Math.round(p.x / 4) * 4, y = Math.round(p.y / 4) * 4; celCtx.fillStyle = p.c;
+    if (p.k === 'c') { const flip = Math.sin(p.r * 1.7) > 0; celCtx.fillRect(x, y, flip ? 8 : 4, flip ? 4 : 8); }
+    else { celCtx.fillRect(x, y + 4, 12, 4); celCtx.fillRect(x + 4, y, 4, 12); }   // 花瓣：十字
+  }
+}
+function celStep(dt) {
+  celT += dt;
+  const many = celW > 700 ? 1 : .6;   // 手機粒子較少
+  if (celT < 1.2 && celWaves < 2) { celWaves++; for (let i = 0; i < 50 * many; i++) celParts.push({ k: 'c', x: celRnd(0, celW), y: celH * .85, vx: celRnd(-60, 60), vy: celRnd(-620, -300), w: celRnd(7, 13), h: celRnd(10, 20), r: celRnd(0, 6), vr: celRnd(-6, 6), c: CEL_COLORS[i % 6], life: 6 }); }
+  if (celT < 6 && Math.random() < .5 * many) celParts.push({ k: 'p', x: celRnd(0, celW), y: -10, vx: celRnd(-20, 20), vy: celRnd(40, 90), s: celRnd(8, 15), r: celRnd(0, 6), vr: celRnd(-2, 2), ph: celRnd(0, 6), c: Math.random() < .5 ? '#e86fa6' : '#ffffff', life: 9 });
+  for (const p of celParts) {
+    if (p.k === 'c') { p.vy += 520 * dt; p.vx *= .992; p.vy = Math.min(p.vy, 240); p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt; }
+    else { p.ph += dt * 2; p.x += (p.vx + Math.sin(p.ph) * 40) * dt; p.y += p.vy * dt; p.r += p.vr * dt; }
+    p.life -= dt;
+  }
+  celParts = celParts.filter(p => p.life > 0 && p.y < celH + 40);
+}
+function celLoop(now) { const dt = Math.min((now - celLast) / 1000, .05); celLast = now; celStep(dt); celDraw(); celRaf = requestAnimationFrame(celLoop); }
+function celHide() { celEl.classList.remove('on'); cancelAnimationFrame(celRaf); celParts = []; }
+function celShow() {
+  const last = cur >= LEVELS.length - 1, tEnd = posOf(cur) === PER_TIER - 1, t = tierOf(cur);
+  document.getElementById('celSub').textContent = last ? `${LEVELS.length} 關全部完成！` : tEnd ? `${stars(t)} 全部通過！` : `${stars(t)} 第 ${posOf(cur) + 1} 關完成`;
+  const nx = document.getElementById('celNext'); nx.textContent = last ? '再玩一次（換新順序）' : tEnd ? `挑戰 ${stars(t + 1)} ▶` : '下一關 ▶';
+  nx.onclick = () => { celHide(); if (last) { LEVELS = makeRun(); cur = 0; } else cur++; build(); };
+  document.getElementById('celStay').onclick = celHide;
+  celEl.classList.add('on'); celEl.offsetWidth;
+  celEl.querySelectorAll('#celBanner, #celBanner span, #celBanner .seal, #celBanner .sub, #celBanner .btns').forEach(e => { e.style.animation = 'none'; e.offsetWidth; e.style.animation = ''; });
+  celSize(); celParts = []; celT = 0; celWaves = 0;
+  if (!celReduce()) { celLast = performance.now(); celRaf = requestAnimationFrame(celLoop); }
+  nx.focus({ preventScroll: true });
+}
+addEventListener('resize', () => { if (celEl.classList.contains('on')) { celSize(); celDraw(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape' && celEl.classList.contains('on')) celHide(); });
+
+// ---------- 飛鳥與提示 ----------
+// 依當前關卡的景色，飛過的鳥種不同（資料來源與說明見 NOTES／對話紀錄）。夜月不是季節，暫用夜行性的領角鴞。
+const BIRDS = [   // 每種鳥是同一份 20×8 點陣（翅上／翅下兩格）換色；unit＝一個像素格的螢幕像素數
+  { name: '家燕', note: '每年 3～4 月從東南亞飛來台灣，在屋簷、橋下築巢。', speed: 130, flap: '.3s', amp: 12, unit: 3, c: { B: '#1b1c33', L: '#f4e8c8', W: '#1b1c33', T: '#1b1c33', C: '#1b1c33', K: '#ec8a2c', E: '#1b1c33' } },
+  { name: '小燕鷗', note: '夏候鳥，4～8 月在沿海沙洲與河口繁殖。', speed: 95, flap: '.5s', amp: 10, unit: 3, c: { B: '#ffffff', L: '#ffffff', W: '#8d90a6', T: '#ffffff', C: '#1b1c33', K: '#ec8a2c', E: '#ffffff' } },
+  { name: '灰面鵟鷹', note: '秋天過境，9 月中到 10 月底成群飛越恆春半島。', speed: 75, flap: '.8s', amp: 6, unit: 4, c: { B: '#9a6238', L: '#c9a56b', W: '#9a6238', T: '#9a6238', C: '#8d90a6', K: '#e8c93a', E: '#1b1c33' } },
+  { name: '黑面琵鷺', note: '冬候鳥，秋天飛來台灣西南沿海度冬，春天再北返。', speed: 80, flap: '.7s', amp: 7, unit: 4, c: { B: '#ffffff', L: '#ffffff', W: '#ffffff', T: '#ffffff', C: '#1b1c33', K: '#1b1c33', E: '#ffffff' } },
+  { name: '領角鴞', note: '夜行性的貓頭鷹，台灣特有亞種，常見於低海拔樹林。', speed: 75, flap: '.6s', amp: 9, unit: 4, c: { B: '#9a6238', L: '#c9a56b', W: '#9a6238', T: '#9a6238', C: '#c9a56b', K: '#e8c93a', E: '#ec8a2c' } }
+];
+const BIRD_UP = ['......WW............', '....WWWWWW..........', '..WWWWWWWWW....CC...', '..WWWWWWWBBBBBBCECC.', 'TT.BBBBBBBBBBBBCCCK.', '.TTLLLLLLLLLLLLCCC..', '...TLLLLLLLLL.......', '....................'];
+const BIRD_DN = ['....................', '..............CC....', 'TT.BBBBBBBBBBBCCC...', '.TTBBBBBBBBBBBBCECK.', '..TLLLLLLLLLLLLCCC..', '...WWWWWWWLLLL......', '....WWWWWWWW........', '......WWWWW.........'];
+function birdSvg(i) { const b = BIRDS[i % BIRDS.length];
+  return `<svg viewBox="0 0 20 8" aria-hidden="true" style="--fp:${b.flap}"><g class="f1">${bmRects(BIRD_UP, 0, 0, b.c)}</g><g class="f2">${bmRects(BIRD_DN, 0, 0, b.c)}</g></svg>`; }
+let hint = 0, armed = false, hintTarget = null, birdTimer = 0, birdAnim = null, birdEl = null, birdLayer = null, toastTimer = 0;
+const birdRnd = (a, b) => a + Math.random() * (b - a);
+function toast(msg) { const t = document.getElementById('birdToast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 3200); }
+function updateBadge() { saveProgress(); const b = document.getElementById('hintBadge'); if (!hint) armed = false; b.classList.toggle('has', hint > 0); b.classList.toggle('armed', armed); b.title = hint ? '提示 1/1：先點一個還沒填的格子，再按我，會用光圈標出答案字牌' : '提示 0/1：點一下飛過的鳥可以獲得一次提示'; }
+function clearHintRing() { if (hintTarget) hintTarget.classList.remove('hint-ring'); hintTarget = null; }
+function useHint(k) {   // 點「尚未作答」的格子：有提示就用光圈標出對應答案字牌
+  if (!hint || state[k].val) return;   // 只由玩家按「提」觸發
+  const ans = state[k].ans;
+  let target = (tiles.find(t => !t.used && t.ch === ans) || {}).el;
+  if (!target) { const kk = Object.keys(state).find(x => x !== k && state[x].hidden && state[x].val === ans && state[x].ans !== ans); if (kk) target = cellEl[kk]; }   // 字牌已被放到別處：標出那一格
+  if (!target) return;
+  clearHintRing(); hint = 0; armed = false; updateBadge(); hintTarget = target; target.classList.add('hint-ring');
+}
+function birdsStop() { clearTimeout(birdTimer); if (birdAnim) { try { birdAnim.cancel(); } catch (_) {} } if (birdEl) birdEl.remove(); birdAnim = birdEl = null; }
+function birdSchedule(first) { clearTimeout(birdTimer); birdTimer = setTimeout(birdSpawn, first ? birdRnd(3000, 6000) : birdRnd(9000, 18000)); }
+function birdsStart() {
+  birdsStop(); clearHintRing();
+  birdLayer = document.createElement('div'); birdLayer.className = 'birds'; birdLayer.setAttribute('aria-hidden', 'true');
+  document.getElementById('grid').appendChild(birdLayer); birdSchedule(true);
+}
+function birdSpawn() {
+  if (hint > 0 || document.hidden || document.getElementById('cel').classList.contains('on') || !birdLayer || !birdLayer.isConnected) { birdSchedule(false); return; }
+  const info = BIRDS[cur % BIRDS.length], u = innerWidth < 600 ? Math.max(2, info.unit - 1) : info.unit, bw = 20 * u, bh = 8 * u, W = birdLayer.clientWidth, H = birdLayer.clientHeight;
+  const el = document.createElement('div'); el.className = 'bird'; el.style.width = bw + 'px'; el.style.height = bh + 'px';
+  el.setAttribute('role', 'button'); el.setAttribute('aria-label', '飛鳥：' + info.name + '，點一下可獲得一次提示'); el.innerHTML = birdSvg(cur);
+  const rtl = Math.random() < .5; if (rtl) el.firstChild.style.transform = 'scaleX(-1)';
+  birdLayer.appendChild(el); birdEl = el;
+  const y0 = birdRnd(.06, .72) * H, ph = birdRnd(0, 6.28);
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {   // 減少動態：鳥停在盤面上一段時間，仍可點擊
+    el.style.transform = `translate(${birdRnd(.1, .8) * W}px,${y0}px)`; el.style.setProperty('--fp', '0s'); el.querySelector('svg').style.setProperty('--fp', '0s');
+    birdAnim = null; birdTimer = setTimeout(() => { el.remove(); birdEl = null; birdSchedule(false); }, 9000);
+  } else {
+    const dist = W + bw * 2, dur = Math.max(7000, dist / info.speed * 1000), frames = [];
+    for (let i = 0; i <= 10; i++) { const p = i / 10, x = rtl ? W + bw - p * dist : -bw + p * dist, y = y0 + Math.sin(p * Math.PI * 3 + ph) * info.amp; frames.push({ transform: `translate(${x}px,${y}px)` }); }
+    birdAnim = el.animate(frames, { duration: dur, easing: `steps(${Math.max(20, Math.round(dur / 110))})` });   // 逐格移動，不平滑滑行
+    birdAnim.onfinish = () => { el.remove(); birdEl = null; birdAnim = null; birdSchedule(false); };
+  }
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    if (hint > 0) { toast('提示已經有一次了，先用掉再來抓鳥吧。'); return; }
+    hint = 1; updateBadge(); toast(`${info.name}：${info.note}　獲得一次提示！`);
+    if (birdAnim) birdAnim.onfinish = null;
+    const cur0 = getComputedStyle(el).transform; clearTimeout(birdTimer);
+    if (birdAnim) { birdAnim.pause(); }
+    el.style.pointerEvents = 'none';
+    const fly = el.animate([{ opacity: 1, translate: '0 0' }, { opacity: 0, translate: '0 -80px' }], { duration: 650, easing: 'steps(6)', fill: 'forwards' });
+    fly.onfinish = () => { el.remove(); if (birdEl === el) { birdEl = null; birdAnim = null; } birdSchedule(false); };
+  });
+}
+document.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.tile, .cell.hidden.filled')) document.body.classList.add('drag'); }, true);
+['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => document.body.classList.remove('drag'), true));
+document.getElementById('hintBadge').onclick = () => {   // 用法：先點一個空格，再按「提」
+  if (!hint) { toast('沒有提示。點一下飛過盤面的鳥，就能獲得一次提示（最多保留一次）。'); return; }
+  if (!sel || !state[sel] || state[sel].val) { toast('請先點一個還沒填的格子，再按「提」。'); return; }
+  useHint(sel);
+};
+updateBadge();
+document.getElementById('undo').onclick = () => { Object.keys(state).forEach(k => take(k)); refreshLines(); };
+document.getElementById('reset').onclick = build;
+document.getElementById('restart').onclick = () => { if (confirm('重新開局會清除目前的進度，回到 ★1 第 1 關，並重新排列各關順序。確定嗎？')) { LEVELS = makeRun(); cur = 0; build(); } };
+
+// ---------- 8-bit 音效（預設靜音；按右上角 ♪ 才開。用 Web Audio 產生方波，沒有外部音檔）----------
+let sndMode = 0, sndOn = false, actx = null;   // sndMode：0 全關（預設）／1 音效＋背景音樂／2 只有音效
+try { sndMode = +localStorage.getItem('idiomPixel.sound') || 0; } catch (_) {}
+sndOn = sndMode > 0;
+const SFX = { place: [[660, .05]], ok: [[523, .07], [659, .07], [784, .12]], bad: [[160, .12, 'sawtooth'], [120, .16, 'sawtooth']],
+              win: [[523, .1], [659, .1], [784, .1], [1047, .3]], hint: [[880, .06], [1175, .1]] };
+function sfx(kind) {
+  if (!sndOn || !SFX[kind]) return;
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (_) { return; }
+  let t = actx.currentTime;
+  SFX[kind].forEach(([f, d, type]) => { const o = actx.createOscillator(), g = actx.createGain(); o.type = type || 'square'; o.frequency.value = f; g.gain.setValueAtTime(.05, t); g.gain.setValueAtTime(.0001, t + d); o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + d + .02); t += d; });
+}
+// 用「包一層」的方式掛上音效，不動 place / refreshLines / celShow / toast 本身的程式
+{ const _place = place; place = (k, t) => { _place(k, t); sfx('place'); };
+  const _rl = refreshLines; refreshLines = () => { const ok0 = document.querySelectorAll('.line.ok').length, bad0 = document.querySelectorAll('.cell.bad').length; _rl(); if (document.querySelectorAll('.line.ok').length > ok0) sfx('ok'); else if (document.querySelectorAll('.cell.bad').length > bad0) sfx('bad'); };
+  const _cs = celShow; celShow = () => { _cs(); sfx('win'); };
+  const _toast = toast; toast = m => { _toast(m); if (/獲得一次提示/.test(m)) sfx('hint'); }; }
+// ---------- 8-bit 背景音樂（原創小調：C 大調五聲音階，方波主旋律＋三角波低音；用排程器逐拍排進 Web Audio，沒有音檔）----------
+// ===== 5 首手寫背景音樂（輕快淘氣的大調遊戲風；用在第 1、41、81、121、161 關，也就是每兩個星級的第一關，其餘關卡由自動作曲）=====
+// 曲式：A 主題 → A 再來一次（加琶音與小鈸）→ B 副歌 → C 橋段（稀疏安靜）→ B 或 A 收尾。每段 8 小節、每小節 8 個八分音符
+// 旋律字串：小節以 | 分隔，- 是休止，音名 C4＝中央 C，# 升、b 降；r 是各小節的和弦根音（MIDI），q 是大(M)小(m)和弦
+const SONGS = [
+  { name: '蹦蹦出發（C 大調）', step: 0.21,
+    mels: { A: { r: [48, 43, 45, 41, 48, 43, 41, 43], q: 'MMmMMMMM', m: 'E4 - E4 G4 - G4 E4 -|D4 - D4 G4 - B4 G4 -|C5 - C5 A4 - E4 A4 -|F4 A4 C5 A4 F4 - - -|E4 - E4 G4 - C5 G4 -|D4 - D4 G4 - D5 B4 -|C5 A4 F4 A4 C5 - A4 -|B4 D5 G5 D5 B4 G4 D4 -' }, A2: { r: [48, 43, 45, 41, 48, 43, 41, 43], q: 'MMmMMMMM', m: 'G4 E4 C4 E4 G4 - C5 -|B4 G4 D4 G4 B4 - D5 -|C5 E5 A4 C5 E5 - C5 -|A4 C5 F5 C5 A4 - F4 -|G4 - E5 D5 C5 - G4 -|B4 - G5 F5 D5 - B4 -|A4 C5 F5 E5 C5 A4 F4 -|G4 B4 D5 G5 - - D5 -' }, B: { r: [41, 48, 43, 45, 41, 48, 43, 48], q: 'MMMmMMMM', m: 'A4 C5 F5 _ F5 E5 C5 -|E5 G5 C6 _ C6 B5 G5 -|D5 G5 B5 _ B5 A5 G5 -|E5 A5 C6 _ C6 B5 A5 -|A4 C5 F5 _ F5 E5 C5 -|E5 G5 C6 _ C6 B5 G5 -|D5 G5 B5 A5 G5 D5 B4 -|C5 E5 G5 C6 - - - -' }, C: { r: [45, 41, 48, 43, 45, 41, 43, 43], q: 'mMMMmMMM', m: 'E5 - D5 - C5 - A4 -|C5 - A4 - F4 - A4 -|E4 - G4 - C5 - G4 -|D5 - B4 - G4 - B4 -|E5 - D5 - C5 - A4 -|A4 - C5 - F5 - C5 -|D5 - B4 - D5 - G5 -|G5 - - - D5 - - -' }, Af: { r: [48, 43, 45, 41, 48, 43, 41, 48], q: 'MMmMMMMM', m: 'E5 - E5 G5 - G5 E5 -|D5 - D5 G5 - B5 G5 -|C5 - C5 A4 - E4 A4 -|F4 A4 C5 A4 F4 - - -|E4 - E4 G4 - C5 G4 -|D4 - D4 G4 - D5 B4 -|C5 A4 F4 A4 C5 - A4 -|C5 - E5 G5 C6 - - -' } },
+    secs: [['A', 'o', 0, 1], ['A2', 'j', 1, 1], ['B', 'j', 1, 2], ['C', 'o', 0, 1], ['Af', 'j', 1, 2]] },
+  { name: '蘑菇小徑（F 大調）', step: 0.195,
+    mels: { A: { r: [41, 38, 46, 48, 41, 38, 48, 41], q: 'MmMMMmMM', m: 'A4 - C5 A4 - F4 - A4|D5 - D5 A4 - F4 - D4|Bb4 - D5 F5 - D5 Bb4 -|C5 E5 G5 E5 C5 - - -|A4 - C5 A4 - F5 - C5|D5 F5 A5 F5 D5 - A4 -|G4 - C5 - E5 - G5 -|F5 - C5 - A4 - F4 -' }, B: { r: [46, 41, 48, 38, 46, 41, 48, 48], q: 'MMMmMMMM', m: 'D5 F5 Bb5 _ Bb5 A5 F5 -|C5 F5 A5 _ A5 G5 F5 -|E5 G5 C6 _ C6 Bb5 G5 -|F5 A5 D6 _ D6 C6 A5 -|D5 F5 Bb5 _ Bb5 A5 F5 -|C5 F5 A5 _ A5 G5 F5 -|G5 E5 C5 E5 G5 - E5 -|G4 C5 E5 G5 C6 - - -' }, C: { r: [38, 46, 41, 48, 38, 46, 48, 48], q: 'mMMMmMMM', m: 'A4 - D5 - F5 - D5 -|D5 - F5 - Bb5 - F5 -|C5 - F5 - A5 - F5 -|E5 - G5 - C6 - G5 -|D5 - A5 - F5 - A5 -|Bb4 - D5 - F5 - D5 -|E5 - G5 - E5 - D5 -|C5 - - - - - - -' }, Af: { r: [41, 38, 46, 48, 41, 38, 48, 41], q: 'MmMMMmMM', m: 'A5 - C6 A5 - F5 - A5|D6 - D6 A5 - F5 - D5|Bb4 - D5 F5 - D5 Bb4 -|C5 E5 G5 E5 C5 - - -|A4 - C5 A4 - F5 - C5|D5 F5 A5 F5 D5 - A4 -|G4 - C5 - E5 - G5 -|F5 - A5 - C6 - - -' } },
+    secs: [['A', 'o', 0, 1], ['B', 'j', 1, 2], ['C', 'o', 0, 1], ['Af', 'j', 1, 2]] },
+  { name: '雲端跳跳（G 大調）', step: 0.18,
+    mels: { A: { r: [43, 50, 40, 48, 43, 50, 48, 50], q: 'MMmMMMMM', m: 'G4 B4 D5 - D5 B4 G4 -|F#4 A4 D5 - D5 A4 F#4 -|E4 G4 B4 - B4 G4 E5 -|C5 - G4 - E5 - C5 -|B4 D5 G5 - G5 D5 B4 -|A4 D5 F#5 - F#5 D5 A4 -|G4 C5 E5 G5 E5 C5 G4 -|A4 - F#4 - A4 - D5 -' }, B: { r: [48, 43, 50, 40, 48, 43, 50, 43], q: 'MMMmMMMM', m: 'E5 G5 C6 _ C6 G5 E5 -|D5 G5 B5 _ B5 G5 D5 -|F#5 A5 D6 _ D6 A5 F#5 -|E5 G5 B5 _ B5 G5 E5 -|E5 G5 C6 B5 A5 G5 E5 -|D5 G5 B5 A5 G5 D5 B4 -|A5 F#5 D5 F#5 A5 - D6 -|G5 - D5 _ B4 - G4 -' }, C: { r: [40, 48, 43, 50, 40, 48, 50, 50], q: 'mMMMmMMM', m: 'B4 - E5 - G5 - E5 -|C5 - E5 - G5 - E5 -|B4 - D5 - G5 - D5 -|A4 - D5 - F#5 - D5 -|G5 - E5 - B4 - E5 -|E5 - C5 - G4 - C5 -|F#5 - A5 - D6 - A5 -|D6 - - - - - - -' }, Af: { r: [43, 50, 40, 48, 43, 50, 48, 43], q: 'MMmMMMMM', m: 'G5 B5 D6 - D6 B5 G5 -|F#5 A5 D6 - D6 A5 F#5 -|E4 G4 B4 - B4 G4 E5 -|C5 - G4 - E5 - C5 -|B4 D5 G5 - G5 D5 B4 -|A4 D5 F#5 - F#5 D5 A4 -|G4 C5 E5 G5 E5 C5 G4 -|G4 B4 D5 G5 - - - -' } },
+    secs: [['A', 'j', 0, 1], ['B', 'j', 1, 2], ['C', 'o', 0, 1], ['Af', 'j', 1, 2]] },
+  { name: '寶箱追逐（D 大調）', step: 0.17,
+    mels: { A: { r: [50, 45, 47, 43, 50, 45, 43, 45], q: 'MMmMMMMM', m: 'D5 - F#5 A5 - F#5 D5 -|C#5 - E5 A5 - E5 C#5 -|B4 - D5 F#5 - D5 B4 -|G4 B4 D5 G5 - D5 B4 -|F#5 - A5 D6 - A5 F#5 -|E5 - A5 C#6 - A5 E5 -|D5 G5 B5 G5 D5 - B4 -|E5 - C#5 - A4 - C#5 E5' }, B: { r: [43, 50, 45, 47, 43, 50, 45, 45], q: 'MMMmMMMM', m: 'B4 D5 G5 _ G5 F#5 D5 -|A4 D5 F#5 _ F#5 E5 D5 -|C#5 E5 A5 _ A5 F#5 E5 -|D5 F#5 B5 _ B5 A5 F#5 -|B4 D5 G5 B5 A5 G5 D5 -|A5 F#5 D5 F#5 A5 - D6 -|E6 - C#6 _ A5 - E5 -|A4 C#5 E5 A5 - - - -' }, C: { r: [47, 43, 50, 45, 47, 43, 45, 45], q: 'mMMMmMMM', m: 'F#5 - D5 - B4 - D5 -|D5 - B4 - G4 - B4 -|A4 - D5 - F#5 - D5 -|E5 - A5 - C#6 - A5 -|D6 - B5 - F#5 - B5 -|B5 - G5 - D5 - G5 -|C#6 - E6 - C#6 - A5 -|A5 - - - - - - -' }, Af: { r: [50, 45, 47, 43, 50, 45, 43, 50], q: 'MMmMMMMM', m: 'D5 F#5 A5 D6 - A5 F#5 -|C#5 E5 A5 C#6 - A5 E5 -|B4 - D5 F#5 - D5 B4 -|G4 B4 D5 G5 - D5 B4 -|F#5 - A5 D6 - A5 F#5 -|E5 - A5 C#6 - A5 E5 -|D5 G5 B5 G5 D5 - B4 -|D5 - F#5 - A5 - D6 -' } },
+    secs: [['A', 'o', 0, 1], ['B', 'j', 1, 2], ['C', 'o', 0, 1], ['Af', 'b', 1, 2]] },
+  { name: '終點衝刺（A 大調）', step: 0.155,
+    mels: { A: { r: [45, 40, 42, 50, 45, 40, 50, 40], q: 'MMmMMMMM', m: 'A4 C#5 E5 A5 E5 C#5 A4 -|G#4 B4 E5 G#5 E5 B4 G#4 -|F#4 A4 C#5 F#5 C#5 A4 F#4 -|D5 F#5 A5 F#5 D5 - A4 -|E5 - A5 - C#6 - A5 -|B5 - G#5 - E5 - B4 -|A5 F#5 D5 F#5 A5 - D6 -|B5 - G#5 - E5 B4 G#4 -' }, B: { r: [50, 45, 40, 42, 50, 45, 40, 40], q: 'MMMmMMMM', m: 'F#5 A5 D6 _ D6 C#6 A5 -|E5 A5 C#6 _ C#6 B5 A5 -|G#5 B5 E6 _ E6 D6 B5 -|F#5 A5 C#6 _ C#6 B5 A5 -|F#5 A5 D6 C#6 B5 A5 F#5 -|E5 A5 C#6 B5 A5 E5 C#5 -|B5 G#5 E5 G#5 B5 - E6 -|E5 G#5 B5 E6 - - - -' }, C: { r: [42, 50, 45, 40, 42, 50, 40, 40], q: 'mMMMmMMM', m: 'C#6 - A5 - F#5 - A5 -|A5 - F#5 - D5 - F#5 -|E5 - A5 - C#6 - A5 -|B5 - G#5 - E5 - G#5 -|C#6 - A5 - F#5 - A5 -|D6 - A5 - F#5 - A5 -|B5 - G#5 - B5 - E6 -|E6 - - - - - - -' }, Af: { r: [45, 40, 42, 50, 45, 40, 50, 45], q: 'MMmMMMMM', m: 'E5 A5 C#6 E6 C#6 A5 E5 -|B4 E5 G#5 B5 G#5 E5 B4 -|F#4 A4 C#5 F#5 C#5 A4 F#4 -|D5 F#5 A5 F#5 D5 - A4 -|E5 - A5 - C#6 - A5 -|B5 - G#5 - E5 - B4 -|A5 F#5 D5 F#5 A5 - D6 -|A4 C#5 E5 A5 - - - -' } },
+    secs: [['A', 'j', 0, 2], ['B', 'j', 1, 2], ['C', 'b', 0, 1], ['Af', 'j', 1, 2]] }
+];
+const NOTE_BASE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+const noteMidi = t => t === '-' ? null : (+t.slice(-1) + 1) * 12 + NOTE_BASE[t[0]] + (t[1] === '#' ? 1 : t[1] === 'b' ? -1 : 0);
+SONGS.forEach(sg => { Object.values(sg.mels).forEach(x => { x.n = x.m.split('|').map(bar => { const ev = Array(8).fill(null); let last = null; bar.split(' ').forEach((t, k) => { if (t === '_') { if (last) last.d++; } else if (t === '-') last = null; else ev[k] = last = { m: noteMidi(t), d: 1 }; }); return ev; }); }); sg.len = sg.secs.length * 64; sg.sec = Math.round(sg.len * sg.step); sg.gen = true; });   // 手寫曲的音符統一成 {m 音高, d 長度（拍）}；_ 是把前一個音延長一拍，- 是休止
+const midi = n => 440 * Math.pow(2, (n - 69) / 12);
+const MODE_NAMES = ['宮調式', '商調式', '角調式', '徵調式', '羽調式'];
+// ===== 自動作曲（像素版專用）：遊戲配樂風——大調、輕快、帶跳躍與休止的淘氣旋律；每一關用編號當亂數種子，同一關永遠是同一首 =====
+// 位置 0、40、80、120、160（每兩個星級的第一關）改播上面手寫的 5 首，其餘由程式作曲。
+const MAJ = [0, 2, 4, 5, 7, 9, 11];   // 大調音階各級離主音幾個半音
+const QDEG = ['M', 'm', 'm', 'M', 'M', 'm', 'm'];   // 各級和弦的性質（大／小）
+const KEY_NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
+const PROGS_PX = [[0, 4, 5, 3], [0, 5, 3, 4], [0, 3, 4, 3], [0, 3, 0, 4], [5, 3, 0, 4], [0, 2, 3, 4], [3, 4, 2, 5], [0, 4, 3, 4], [0, 5, 1, 4], [0, 3, 1, 4]];   // 常見的輕快和弦走向（級數 0＝I）
+const RH_PA = [[1, 1, 2, 1, 1, 2], [2, 1, 1, 2, 2], [1, 2, 1, 2, 2], [1, 1, 1, 1, 2, 2], [2, 2, 1, 1, 2], [1, 2, 2, 2, 1], [3, 1, 2, 2], [2, 1, 2, 1, 2], [1, 1, 2, 2, 2], [2, 1, 1, 1, 1, 2]];   // 一小節 8 拍的節奏型（含切分）
+const RH_PB = [[1, 1, 1, 1, 1, 1, 1, 1], [1, 1, 2, 1, 1, 2], [1, 1, 1, 1, 2, 2], [2, 1, 1, 1, 1, 2], [1, 1, 2, 1, 1, 1, 1], [1, 2, 1, 1, 2, 1]];
+const RH_PC = [[2, 1, 1, 2, 2], [1, 1, 2, 2, 2], [2, 2, 1, 1, 2], [1, 3, 1, 3], [2, 2, 2, 2], [1, 1, 1, 1, 4]];
+function mkRng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function wpick(R, items, w) { let t = R() * w.reduce((x, y) => x + y, 0); for (let i = 0; i < w.length; i++) { t -= w[i]; if (t <= 0) return items[i]; } return items[items.length - 1]; }
+function genMelodyPx(R, kind, pcs, qs, key, loM, hiM) {
+  const PSX = []; for (let m = 55; m <= 92; m++) if (MAJ.includes(((m - key) % 12 + 12) % 12)) PSX.push(m);   // 這個調的大調音階音高清單；下面都用「第幾個音」來走，不會走出音階
+  const idx = m => { let bi = 0; PSX.forEach((x, i) => { if (Math.abs(x - m) < Math.abs(PSX[bi] - m)) bi = i; }); return bi; };
+  const lo = idx(loM), hi = idx(hiM), mid = (lo + hi) >> 1;
+  const clamp = i => { while (i > hi) i -= 7; while (i < lo) i += 7; return i; };
+  const chordPcs = bar => { const th = qs[bar] === 'm' ? 3 : 4; return [pcs[bar], (pcs[bar] + 7) % 12, (pcs[bar] + th) % 12]; };
+  const snap = (i, bar) => { const ch = chordPcs(bar); let best = i, bd = 99; for (let j = Math.max(lo, i - 2); j <= Math.min(hi, i + 2); j++) if (ch.includes(PSX[j] % 12) && Math.abs(j - i) < bd) { bd = Math.abs(j - i); best = j; } return best; };   // 強拍拉到和弦音上
+  const tonicNear = i => { let best = -1; for (let j = lo; j <= hi; j++) if (PSX[j] % 12 === key && (best < 0 || Math.abs(j - i) < Math.abs(best - i))) best = j; return best < 0 ? i : best; };
+  const pool = kind === 'C' ? RH_PC : kind === 'B' ? RH_PB : RH_PA, pickPat = () => pool[Math.floor(R() * pool.length)];
+  const restP = kind === 'C' ? .22 : kind === 'B' ? .06 : .1;   // 休止（讓旋律一跳一跳的、有點調皮）
+  const stepOf = i => { const r = R(); if (r < .16) return 0; if (r < .28) return (R() < .5 ? 1 : -1) * (R() < .5 ? 4 : 5); return wpick(R, [-3, -2, -1, 1, 2, 3], [1, 3, 5, 5, 3, 1].map((w, n) => (i > mid) === (n < 3) ? w * 1.7 : w)); };   // 重複音、偶爾大跳、其餘小步
+  const walk = (bars, i0) => {
+    const out = []; let i = i0, first = true;
+    bars.forEach(([bar, rh]) => { let s = bar * 8; rh.forEach(d => {
+      if (!first) i = clamp(i + stepOf(i)); first = false;
+      const strong = s % 8 === 0 || s % 8 === 4; if (strong) i = snap(i, bar);
+      out.push({ s, d, i: (!strong && d === 1 && R() < restP) ? null : i }); s += d; }); });
+    return out;
+  };
+  const lastI = p => { for (let k = p.length - 1; k >= 0; k--) if (p[k].i != null) return p[k].i; return mid; };
+  const rh1 = [pickPat(), pickPat()];
+  const p1 = walk([[0, rh1[0]], [1, rh1[1]]], tonicNear(mid + (R() < .5 ? -1 : 1)));
+  const shift = wpick(R, [-2, -1, 1, 2], [2, 2, 3, 2]);
+  const p2 = p1.map(n => { const bar = (n.s + 16) >> 3; let i = n.i == null ? null : clamp(n.i + shift); if (i != null && ((n.s + 16) % 8 === 0 || (n.s + 16) % 8 === 4)) i = snap(i, bar); return { s: n.s + 16, d: n.d, i }; });   // 第二句＝第一句整個移高或移低一兩級，像一問一答
+  const p3 = R() < .7 ? p1.map(n => ({ ...n, s: n.s + 32 })) : walk([[4, pickPat()], [5, pickPat()]], clamp(lastI(p2) + (R() < .5 ? 2 : -2)));   // 多半「原樣再來一次」，最好記
+  const p4 = walk([[6, pickPat()]], clamp(lastI(p3)));
+  const T = tonicNear(lastI(p4)), c = i => Math.max(lo, Math.min(hi, i));
+  const fin = kind === 'B' ? [{ s: 56, d: 1, i: c(T - 1) }, { s: 57, d: 1, i: T }, { s: 58, d: 1, i: c(T + 2) }, { s: 59, d: 1, i: T }, { s: 60, d: 2, i: T }]
+                           : [{ s: 56, d: 1, i: c(T - 2) }, { s: 57, d: 1, i: c(T - 1) }, { s: 58, d: 2, i: T }];   // 收尾：往上一小段「噠噠—咚」，然後留白
+  return [].concat(p1, p2, p3, p4, fin).map(n => ({ s: n.s, d: n.d, m: n.i == null ? null : PSX[n.i] }));
+}
+function notesToBars(notes) { const bars = Array.from({ length: 8 }, () => Array(8).fill(null)); notes.forEach(e => { if (e.m != null) bars[e.s >> 3][e.s & 7] = { m: e.m, d: e.d, g: e.d >= 3 ? 1 : e.d >= 2 && (e.s * 7 + e.m * 13) % 7 === 0 ? 1 : e.d >= 2 && (e.s + e.m) % 11 === 0 ? 2 : 0 }; }); return bars; }   // 滑音依位置與音高決定，同一首每次都一樣
+function genSong(pos) {
+  const tier = tierOf(pos), R = mkRng(pos * 2654435761 + 977);
+  const key = wpick(R, [0, 7, 5, 2, 10, 9, 3, 4, 8], [5, 5, 4, 4, 3, 3, 2, 2, 1]);   // 主音：偏愛 C、G、F、D 這些明亮的大調
+  const rootMidi = pc => { let m = 40; while (m % 12 !== pc) m++; return m; };
+  const mkProg = prev => { let p; do { p = PROGS_PX[Math.floor(R() * PROGS_PX.length)]; } while (p === prev); return p; };
+  const pA = mkProg(null), pB = mkProg(pA), pC = mkProg(pB);
+  const sec = (p, kind, lo, hi) => { const degs = [p[0], p[1], p[2], p[3], p[0], p[1], 4, 0], pcs = degs.map(d => (key + MAJ[d]) % 12), qs = degs.map(d => QDEG[d]).join(''); const notes = genMelodyPx(R, kind, pcs, qs, key, lo, hi); return { r: pcs.map(rootMidi), q: qs, notes, n: notesToBars(notes) }; };
+  const A = sec(pA, 'A', 64, 80), B = sec(pB, 'B', 69, 85), C = sec(pC, 'C', 62, 78);
+  const Af = { r: A.r, q: A.q, notes: A.notes.map(n => (n.s < 16 && n.m != null && n.m + 12 <= 86) ? { ...n, m: n.m + 12 } : n) };   // 收尾段＝主題的前兩小節整個高八度
+  Af.n = notesToBars(Af.notes);
+  const afMax = Math.max(...Af.notes.filter(n => n.m != null).map(n => n.m)), up = (R() < .5 && afMax + 2 <= 90) ? 2 : 0;   // 一半的曲子最後一段升一個全音，更有衝刺感
+  const lead = w => wpick(R, ['q', 'w', 't', 'v'], w);   // 主奏音色：q 方波／w 窄脈衝／t 三角波／v 帶顫音方波
+  const echo = pr => R() < pr ? 1 : 0;   // 是否加回音
+  const bs = ws => wpick(R, ['o', 'j', 'b'], ws);   // 低音型態：o 一高一低「噗恰」／j 八度跳躍／b 八度彈跳
+  const secs = [['A', bs([4, 4, 2]), R() < .3 ? 1 : 0, 1, lead([40, 35, 0, 25]), 0, 0, echo(.2)], ['B', bs([2, 4, 4]), 1, 2, lead([30, 40, 0, 30]), 0, 0, echo(.5)], ['C', bs([4, 3, 1]), 0, 1, lead([20, 30, 50, 0]), 0, 0, echo(.3)], ['Af', bs([2, 4, 4]), 1, 2, lead([40, 30, 0, 30]), 0, up, echo(.4)]];
+  if (R() < .3) secs.splice(2, 1);   // 少數曲子拿掉橋段，比較短、比較緊湊
+  const step = +(.215 - tier * .0055 + (R() - .5) * .016).toFixed(3);
+  return { name: KEY_NAMES[key] + ' 大調・第 ' + (pos + 1) + ' 關', step, mels: { A, B, C, Af }, secs, len: secs.length * 64, gen: true };
+}
+const songCache = new Map();
+function songFor(pos) { if (pos % 40 === 0 && SONGS[pos / 40]) return SONGS[pos / 40]; if (!songCache.has(pos)) songCache.set(pos, genSong(pos)); return songCache.get(pos); }
+
+let bgmNoiseBuf = null, busM = null, bgmTimer = 0, bgmNext = 0, bgmCur = null, bgmPos = 0, bgmLevel = -1, bgmAud = false;
+function audioInit() { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (_) { return false; } return true; }
+const PWAVE = {};
+function pulseWave(duty) {   // 方波家族：duty 是「高電位佔一個週期的比例」，.5＝標準方波，.25＝比較細、鼻音的脈衝波
+  if (!PWAVE[duty]) { const n = 40, re = new Float32Array(n), im = new Float32Array(n); for (let k = 1; k < n; k++) re[k] = 2 * Math.sin(k * Math.PI * duty) / (k * Math.PI); PWAVE[duty] = actx.createPeriodicWave(re, im); }
+  return PWAVE[duty];
+}
+function bgmNote(f, t, d, type, vol, sl, vib) {   // type：波形名稱，或數字（脈衝波的 duty）；sl：滑音起點差幾個半音；vib：長音加顫音
+  const o = actx.createOscillator(), g = actx.createGain();
+  if (typeof type === 'number') o.setPeriodicWave(pulseWave(type)); else o.type = type;
+  if (sl) { o.frequency.setValueAtTime(f * Math.pow(2, sl / 12), t); o.frequency.linearRampToValueAtTime(f, t + .07); } else o.frequency.value = f;
+  if (vib && d > .3) { const l = actx.createOscillator(), lg = actx.createGain(); l.frequency.value = 5.5; lg.gain.setValueAtTime(0, t); lg.gain.setValueAtTime(0, t + .15); lg.gain.linearRampToValueAtTime(f * .011, t + .35); l.connect(lg); lg.connect(o.frequency); l.start(t); l.stop(t + d + .02); }
+  g.gain.setValueAtTime(vol, t); g.gain.setValueAtTime(vol, t + d * .75); g.gain.setValueAtTime(.0001, t + d);   // 逐段方波，不做漸變
+  o.connect(g); g.connect(busM); o.start(t); o.stop(t + d + .02);
+}
+function bgmNoise(t, d, vol) {   // 短促雜訊當作小鈸／小鼓
+  if (!bgmNoiseBuf) { bgmNoiseBuf = actx.createBuffer(1, actx.sampleRate * .1, actx.sampleRate); const ch = bgmNoiseBuf.getChannelData(0); for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1; }
+  const src = actx.createBufferSource(), g = actx.createGain(); src.buffer = bgmNoiseBuf; g.gain.setValueAtTime(vol, t); g.gain.setValueAtTime(.0001, t + d);
+  src.connect(g); g.connect(busM); src.start(t); src.stop(t + d + .01);
+}
+function bgmKick(t, vol) {   // 大鼓：三角波音高快速往下掉
+  const o = actx.createOscillator(), g = actx.createGain(); o.type = 'triangle'; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + .09);
+  g.gain.setValueAtTime(vol, t); g.gain.setValueAtTime(vol * .6, t + .06); g.gain.setValueAtTime(.0001, t + .11); o.connect(g); g.connect(busM); o.start(t); o.stop(t + .13);
+}
+function newBus() {   // 每首曲子各用一條獨立的音量線：舊的淡出、新的淡入，換曲不會突然斷掉
+  const now = actx.currentTime;
+  if (busM) { const old = busM; old.gain.cancelScheduledValues(now); old.gain.setValueAtTime(old.gain.value, now); old.gain.linearRampToValueAtTime(0, now + .5); setTimeout(() => { try { old.disconnect(); } catch (_) {} }, 3000); }
+  busM = actx.createGain(); busM.gain.setValueAtTime(0, now); busM.gain.linearRampToValueAtTime(.045, now + .5); busM.connect(actx.destination);
+}
+function bgmSchedule() {
+  if (!actx || !bgmCur) return;
+  while (bgmNext < actx.currentTime + .4) {
+    if (bgmPos >= bgmCur.len) bgmPos = 0;   // 同一關裡這首播完就從頭循環，直到換關才換曲
+    const sg = bgmCur, si = Math.floor(bgmPos / 64), sc = sg.secs[si], md = sg.mels[sc[0]], bar = Math.floor((bgmPos % 64) / 8), k = bgmPos % 8, st = sg.step, t = bgmNext;
+    const sh = sc[6] || 0, ev = md.n[bar][k], third = md.q[bar] === 'm' ? 3 : md.q[bar] === 's' ? 5 : 4;
+    let root = md.r[bar]; if (sh) { root += sh; if (root < 38) root += 12; else if (root > 52) root -= 12; }   // 副歌轉調：旋律與低音一起移到新調
+    if (ev) {
+      const sl = ev.g === 1 ? -2 : ev.g === 2 ? 2 : 0, em = ev.m + sh, d = ev.d * st * (sg.gen && ev.d <= 2 ? .7 : .9), f = midi(em), L = sc[4] || 'q';
+      if (L === 'w') bgmNote(f, t, d, .25, .42, sl); else if (L === 't') bgmNote(f, t, d, 'triangle', .95, sl); else if (L === 'v') bgmNote(f, t, d, 'square', .46, sl, 1); else bgmNote(f, t, d, 'square', .5, sl);
+      if (sc[7]) bgmNote(f, t + st * 3, d * .8, L === 't' ? 'triangle' : 'square', L === 't' ? .28 : .13);   // 回音
+    }
+    const bass = sc[1];
+    if (bass === 'o') { if (k % 2 === 0) bgmNote(midi(root + (k % 4 ? 7 : 0)), t, st * .8, 'triangle', .9); }
+    else if (bass === 'j') bgmNote(midi(root + [0, 12, 7, 12, 0, 12, 7, 12][k]), t, st * .7, 'triangle', .85);
+    else if (bass === 'a') { if (k % 2 === 0) bgmNote(midi(root + (k % 4 === 2 ? 7 : 0)), t, st * 1.8, 'triangle', .9); }
+    else if (bass === 'b') bgmNote(midi(root + (k % 2 ? 12 : 0)), t, st * .9, 'triangle', .9);
+    else if (k % 4 === 0) bgmNote(midi(root + (k ? 7 : 0)), t, st * 3.6, 'triangle', .8);
+    if (sc[2]) bgmNote(midi(root + 12 + [0, third, 7, 12, third + 12, 12, 7, third][k]), t, st * .6, 'square', .16);
+    if (sc[3]) { if (k % 2) bgmNoise(t, .03, .22); if (sg.gen) { if (k === 0 || (sc[3] === 2 && k === 6)) bgmKick(t, .8); else if (k === 4) bgmNoise(t, .07, .3); } }
+    bgmNext += st; bgmPos++;
+  }
+}
+function bgmBegin(song) { bgmCur = song; bgmPos = 0; bgmNext = actx.currentTime + .15; }
+function bgmStart() { if (!audioInit() || bgmTimer) return; newBus(); bgmLevel = cur; bgmAud = false; bgmBegin(songFor(cur)); bgmTimer = setInterval(bgmSchedule, 100); bgmSchedule(); }
+function bgmStop() { clearInterval(bgmTimer); bgmTimer = 0; bgmCur = null; bgmAud = false; if (actx && busM) { const old = busM, now = actx.currentTime; old.gain.cancelScheduledValues(now); old.gain.setValueAtTime(old.gain.value, now); old.gain.linearRampToValueAtTime(0, now + .3); setTimeout(() => { try { old.disconnect(); } catch (_) {} }, 2500); busM = null; } }
+function bgmSwitch() { if (!bgmTimer || !actx || bgmAud || cur === bgmLevel) return; bgmLevel = cur; newBus(); bgmBegin(songFor(cur)); }   // 換關：舊曲淡出、新曲淡入
+function bgmAudition(level) {   // 試聽用（只在測試模式的面板出現）：直接播指定關卡的自動作曲，不受目前關卡與音樂開關影響
+  if (!audioInit()) return; if (bgmTimer) { clearInterval(bgmTimer); bgmTimer = 0; }
+  newBus(); bgmAud = true; bgmBegin(songFor(level)); bgmTimer = setInterval(bgmSchedule, 100); bgmSchedule(); return bgmCur;
+}
+document.addEventListener('visibilitychange', () => { if (!actx) return; if (document.hidden) { bgmStop(); } else if (sndMode === 1) bgmStart(); });   // 切到別的分頁就停，回來再接著放
+{ const _build = build; build = () => { _build(); bgmSwitch(); }; }   // 每次進入新的一關就換曲；「重來」同一關不會換
+const sndBtn = document.getElementById('sndBtn');
+const SND_TXT = ['音效：全關（點一下開啟音樂與音效）', '音樂＋音效：開（點一下改成只有音效）', '只有音效（點一下全部關閉）'];
+const syncSnd = () => { sndOn = sndMode > 0; sndBtn.classList.toggle('off', sndMode === 0); sndBtn.classList.toggle('sfxonly', sndMode === 2); sndBtn.setAttribute('aria-pressed', String(sndMode > 0)); sndBtn.title = SND_TXT[sndMode]; sndBtn.setAttribute('aria-label', SND_TXT[sndMode]); if (sndMode === 1) bgmStart(); else bgmStop(); };
+sndBtn.onclick = () => { sndMode = (sndMode + 1) % 3; try { localStorage.setItem('idiomPixel.sound', String(sndMode)); } catch (_) {} syncSnd(); if (sndMode) sfx('hint'); };
+// 瀏覽器規定要「使用者操作後」才能出聲：若上次是開啟狀態，重新整理後等第一次點擊／觸控再開始放音樂
+if (sndMode === 1) { const kick = () => { removeEventListener('pointerdown', kick, true); if (sndMode === 1) bgmStart(); }; addEventListener('pointerdown', kick, true); }
+sndMode === 1 ? (sndBtn.classList.remove('off'), sndBtn.title = SND_TXT[1]) : syncSnd();
+window.__bgm = { SONGS, genSong, songFor, audition: bgmAudition, song: () => bgmCur, pos: () => bgmPos, mode: () => sndMode, level: () => bgmLevel };
+if (TEST_MODE) {   // 測試面板：試聽 10 首自動作曲樣本（各星級各一首）。上線版 TEST_MODE=false 不會出現
+  const pn = document.createElement('div'); pn.id = 'bgmTest';
+  pn.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:90;background:var(--ink);color:var(--cream);padding:6px 8px;font-size:12px;line-height:1.5;max-width:360px;box-shadow:var(--notch-ink)';
+  pn.innerHTML = '<b>BGM 試聽（自動作曲樣本）</b><br><span id="bgmTestInfo">按下面的按鈕</span><br>';
+  for (let t = 1; t <= TIER_N; t++) { const b = document.createElement('button'); b.textContent = '★' + t; b.style.cssText = 'margin:2px;font-size:12px;padding:2px 6px'; b.onclick = () => { const lv = (t - 1) * PER_TIER + 5, sg = bgmAudition(lv); if (sg) document.getElementById('bgmTestInfo').textContent = '★' + t + '　' + sg.name + '　速度 ' + sg.step + '　' + sg.secs.map(x => x[0] + '[' + ({ q: '方', w: '窄', t: '三角', v: '顫' }[x[4]]) + (x[7] ? '+回音' : '') + (x[6] ? ' ' + ({ '-5': '升五度', '-7': '升四度', '2': '升全音' }[x[6]] || x[6]) : '') + ']').join('→') + '　約 ' + Math.round(sg.len * sg.step) + ' 秒'; }; pn.appendChild(b); }
+  pn.appendChild(document.createElement('br'));
+  for (let h = 0; h < 5; h++) { const b = document.createElement('button'); b.textContent = '手寫' + (h + 1); b.style.cssText = 'margin:2px;font-size:12px;padding:2px 6px'; b.onclick = () => { const sg = bgmAudition(h * 40); if (sg) document.getElementById('bgmTestInfo').textContent = '手寫 ' + (h + 1) + '　' + sg.name + '　速度 ' + sg.step + '　約 ' + Math.round(sg.len * sg.step) + ' 秒'; }; pn.appendChild(b); }
+  const sb = document.createElement('button'); sb.textContent = '停'; sb.style.cssText = 'margin:2px;font-size:12px;padding:2px 6px'; sb.onclick = () => { bgmStop(); document.getElementById('bgmTestInfo').textContent = '已停止'; }; pn.appendChild(sb);
+  document.body.appendChild(pn);
+}
+window.__birds = { spawn: birdSpawn, hint: () => hint, svg: birdSvg, BIRDS, giveHint: () => { hint = 1; updateBadge(); }, arm: () => { armed = true; updateBadge(); }, armed: () => armed, ring: () => hintTarget };
+window.__run = { makeRun, ALL, order: () => LEVELS, cur: () => cur };
+window.__idiom = { state: () => state, tiles: () => tiles, L: () => L, setLevel: i => { cur = i; build(); }, WORDS, place, take, startDrag, build };
+const resumed = loadSave();
+if (resumed) hint = resumed.hint;
+saveReady = true; updateBadge();
+build();
+if (resumed && (cur > 0 || hint)) toast(`已從上次進度繼續：★${tierOf(cur)} 第 ${posOf(cur) + 1} 關。想從頭玩請按「重新開局」。`);
+})();
+</script>
+<script>
+// ⓘ 說明卡：開關、Esc、點卡片外面關閉。與遊戲邏輯無關。
+(() => {
+  const btn = document.getElementById('aboutBtn'), box = document.getElementById('foot'), close = document.getElementById('aboutClose');
+  const set = open => { box.classList.toggle('open', open); btn.setAttribute('aria-expanded', open); if (open) close.focus(); else btn.focus({ preventScroll: true }); };
+  btn.addEventListener('click', e => { e.stopPropagation(); set(!box.classList.contains('open')); });
+  close.addEventListener('click', () => set(false));
+  addEventListener('keydown', e => { if (e.key === 'Escape' && box.classList.contains('open')) set(false); });
+  document.addEventListener('click', e => { if (box.classList.contains('open') && !box.contains(e.target)) set(false); });
+})();
+</script>
+</body>
+</html>
