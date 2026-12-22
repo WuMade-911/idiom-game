@@ -1004,7 +1004,7 @@ function bgmSchedule() {
   }
 }
 function bgmBegin(song) { bgmCur = song; bgmPos = 0; bgmNext = actx.currentTime + .2; }
-function bgmStart() { if (!audioInit() || bgmTimer) return; newBus(); bgmLevel = cur; bgmAud = false; bgmBegin(songFor(cur)); bgmTimer = setInterval(bgmSchedule, 100); bgmSchedule(); }
+function bgmStart() { if (document.getElementById('wumadeIntro') || !audioInit() || bgmTimer) return; newBus(); bgmLevel = cur; bgmAud = false; bgmBegin(songFor(cur)); bgmTimer = setInterval(bgmSchedule, 100); bgmSchedule(); }
 function bgmStop() { clearInterval(bgmTimer); bgmTimer = 0; bgmCur = null; bgmAud = false; if (actx && busM) { const old = busM, now = actx.currentTime; old.gain.cancelScheduledValues(now); old.gain.setValueAtTime(old.gain.value, now); old.gain.linearRampToValueAtTime(0, now + .4); setTimeout(() => { try { old.disconnect(); } catch (_) {} }, 3500); busM = null; } }
 function bgmSwitch() { if (!bgmTimer || !actx || bgmAud || cur === bgmLevel) return; bgmLevel = cur; newBus(); bgmBegin(songFor(cur)); }   // 換關：舊曲淡出、新曲淡入
 function bgmAudition(level) {   // 試聽用（只在測試模式的面板出現）：直接播指定關卡的自動作曲，不受目前關卡與音樂開關影響
