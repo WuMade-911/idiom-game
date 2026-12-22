@@ -254,6 +254,7 @@
 </style>
 </head>
 <body>
+<script src="data/wumade_intro.js"></script>
 <div class="deco" aria-hidden="true">
   <svg class="layer far" viewBox="0 0 1200 320" preserveAspectRatio="none"><path fill="#c5d0c8" d="M0 320V200C70 150 130 110 200 160C270 90 340 50 430 140C500 190 560 120 640 100C720 80 780 160 860 180C940 190 1000 110 1080 130C1140 145 1170 180 1200 170V320Z"/></svg>
   <svg class="layer near" viewBox="0 0 1200 220" preserveAspectRatio="none"><path fill="#a9b9ae" d="M0 220V130C90 90 170 70 260 120C340 160 420 110 520 90C620 70 700 130 790 150C890 170 980 100 1070 110C1130 118 1170 140 1200 130V220Z"/></svg>
@@ -767,10 +768,10 @@ updateBadge();
 document.getElementById('undo').onclick = () => { Object.keys(state).forEach(k => take(k)); refreshLines(); };
 document.getElementById('reset').onclick = build;
 document.getElementById('restart').onclick = () => { if (confirm('重新開局會清除目前的進度，回到 ★1 第 1 關，並重新排列各關順序。確定嗎？')) { LEVELS = makeRun(); cur = 0; build(); } };
-// ---------- 國樂風音樂與音效（預設靜音；右上角 ♪ 三段切換：全關／音樂＋音效／只有音效）----------
+// ---------- 國樂風音樂與音效（預設開聲；右上角 ♪ 三段切換：全關／音樂＋音效／只有音效）----------
 // 全部用 Web Audio 現場合成，沒有音檔：撥弦（古箏、琵琶）＝Karplus-Strong 法，笛子＝正弦波加顫音與氣音，木魚與小鑼＝短促的衰減音
-let sndMode = 0, actx = null, busM = null, busS = null, busComp = null, noiseBuf = null;   // sndMode：0 全關（預設）／1 音樂＋音效／2 只有音效
-try { sndMode = +localStorage.getItem('idiomPaper.sound') || 0; } catch (_) {}
+let sndMode = 1, actx = null, busM = null, busS = null, busComp = null, noiseBuf = null;   // sndMode：0 全關／1 音樂＋音效（預設）／2 只有音效
+try { const v = localStorage.getItem('idiomPaper.sound'); if (v !== null) sndMode = +v || 0; } catch (_) {}
 function audioInit() {
   try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (_) { return false; }
   if (!busM) {
@@ -1021,7 +1022,10 @@ const SND_TXT = ['音效：全關（點一下開啟音樂與音效）', '音樂�
 const syncSnd = () => { sndBtn.classList.toggle('off', sndMode === 0); sndBtn.classList.toggle('sfxonly', sndMode === 2); sndBtn.setAttribute('aria-pressed', String(sndMode > 0)); sndBtn.title = SND_TXT[sndMode]; sndBtn.setAttribute('aria-label', SND_TXT[sndMode]); if (sndMode === 1) bgmStart(); else bgmStop(); };
 sndBtn.onclick = () => { sndMode = (sndMode + 1) % 3; try { localStorage.setItem('idiomPaper.sound', String(sndMode)); } catch (_) {} syncSnd(); if (sndMode) sfx('hint'); };
 // 瀏覽器規定要「使用者操作後」才能出聲：上次若是開啟狀態，重新整理後等第一次點擊／觸控才開始放音樂
-if (sndMode === 1) { sndBtn.title = SND_TXT[1]; const kick = () => { removeEventListener('pointerdown', kick, true); if (sndMode === 1) bgmStart(); }; addEventListener('pointerdown', kick, true); } else syncSnd();
+syncSnd();
+if (sndMode === 1) { const kick = () => { removeEventListener('pointerdown', kick, true); if (sndMode === 1) bgmStart(); }; addEventListener('pointerdown', kick, true); }
+// 開場結束就接著放遊戲音樂；開場選了「靜音進入」則這次也靜音（不改存檔）
+document.addEventListener('wumade-intro-end', e => { if (e.detail && e.detail.muted) { sndMode = 0; syncSnd(); } else if (sndMode === 1) bgmStart(); });
 window.__bgm = { SONGS, genSong, songFor, audition: bgmAudition, song: () => bgmCur, pos: () => bgmPos, mode: () => sndMode, level: () => bgmLevel };
 if (TEST_MODE) {   // 測試面板：試聽 10 首自動作曲樣本（各星級各一首）。上線版 TEST_MODE=false 不會出現
   const pn = document.createElement('div'); pn.id = 'bgmTest';
